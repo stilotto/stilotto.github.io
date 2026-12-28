@@ -43,7 +43,7 @@ const portions = f => f.u ? f.p : [...f.p, ['gram', 1], ['ounce', 28.35]];
 const grams = it => (portions(it.f)[it.pi] || portions(it.f)[0])[1] * it.q;
 const nut = it => { const g = grams(it) / 100; return it.f.v.map(x => x * g); };
 const sum = items => items.reduce((a, it) => { nut(it).forEach((x, i) => a[i] += x); return a; }, [0, 0, 0, 0, 0, 0, 0, 0]);
-const qtyText = it => { const l = (portions(it.f)[it.pi] || portions(it.f)[0])[0]; return it.q === 1 && /^\d/.test(l) ? l : `${r1(it.q)} × ${l}`; };
+const qtyText = it => { const l = (portions(it.f)[it.pi] || portions(it.f)[0])[0]; return it.q === 1 && /^\d/.test(l) ? l : `${r1(it.q)} × ${l.replace(/^1 /, '')}`; };
 function stat(k) {
   const d = peek(k), n = sum(d.food), burn = d.ex.reduce((a, e) => a + e.k, 0), mins = d.ex.reduce((a, e) => a + e.m, 0);
   const goal = (k === today() ? 0 : d.g) || S.goals.kcal, budget = goal + (S.exBack ? burn : 0);
@@ -106,11 +106,11 @@ function recents(max) {
 
 /* ---------- celebrations ---------- */
 let partyT = 0, raf = 0;
-function party(title, sub, big) {
+function party(title, sub, big, pic = 'star') {
   const p = $('#party'), c = $('canvas', p);
   clearTimeout(partyT); cancelAnimationFrame(raf);
   if (p.matches(':popover-open')) p.hidePopover();
-  $('.cheer', p).innerHTML = `<b>${esc(title)}</b>${esc(sub)}`;
+  $('.cheer', p).innerHTML = `<span class="medal"><i class="rays"></i><i class="seal"></i>${art(pic)}</span><b>${esc(title)}</b>${esc(sub)}`;
   p.classList.toggle('low', !!big);
   p.showPopover();                                    // top layer, so it also covers an open sheet
   partyT = setTimeout(() => { cancelAnimationFrame(raf); p.hidePopover(); }, 4200);
@@ -118,9 +118,9 @@ function party(title, sub, big) {
   c.width = W * dpr; c.height = H * dpr; x.scale(dpr, dpr);
   if (calm.matches) return;
   const kinds = [lemon, pea, tomato, leaf, blueberry];
-  const bits = Array.from({ length: big ? 110 : 60 }, (_, i) => {
+  const bits = Array.from({ length: big ? 150 : 90 }, (_, i) => {
     const side = i % 2 ? 1 : -1, a = -Math.PI / 2 - side * (.15 + Math.random() * .7), v = 420 + Math.random() * 520;
-    return { x: side < 0 ? W * .92 : W * .08, y: H * .8, vx: Math.cos(a) * v * Math.min(1, W / 700 + .25), vy: Math.sin(a) * v, r: 8 + Math.random() * 11, a: Math.random() * 6, s: (Math.random() - .5) * 9, f: kinds[i % 5], d: Math.random() * (big ? .9 : .3) };
+    return { x: side < 0 ? W * .92 : W * .08, y: H * .8, vx: Math.cos(a) * v * Math.min(1, W / 700 + .25), vy: Math.sin(a) * v, r: 9 + Math.random() * 14, a: Math.random() * 6, s: (Math.random() - .5) * 9, f: kinds[i % 5], d: Math.random() * (big ? .9 : .3) };
   });
   let t0 = performance.now(), last = t0;
   const step = now => {
@@ -145,12 +145,12 @@ function blueberry(x, r) { disc(x, r * .65, '#2148c0'); disc(x, r * .22, '#14233
 function checkGoals(k) {
   const d = day(k), st = stat(k), w = weekStat(k), g = S.goals, wins = [];
   if (k === today()) d.g = g.kcal;
-  if (g.protein && st.n[1] >= g.protein && !d.won.protein) { d.won.protein = 1; wins.push(['Protein goal met', `${fmt(st.n[1])} g. Your muscles say thank you.`]); }
-  if (g.fiber && st.n[4] >= g.fiber && !d.won.fiber) { d.won.fiber = 1; wins.push(['Fiber goal met', `${fmt(st.n[4])} g today. Most people never get there.`]); }
+  if (g.protein && st.n[1] >= g.protein && !d.won.protein) { d.won.protein = 1; wins.push(['Protein goal met', `${fmt(st.n[1])} g. Your muscles say thank you.`, 'egg']); }
+  if (g.fiber && st.n[4] >= g.fiber && !d.won.fiber) { d.won.fiber = 1; wins.push(['Fiber goal met', `${fmt(st.n[4])} g today. Most people never get there.`, 'broccoli']); }
   const wk = weekOf(k);
-  if (g.ex && w.mins >= g.ex && !wk.some(x => peek(x).won.ex)) { d.won.ex = 1; wins.push(['Exercise goal met', `${fmt(w.mins)} minutes this week. You showed up.`]); }
+  if (g.ex && w.mins >= g.ex && !wk.some(x => peek(x).won.ex)) { d.won.ex = 1; wins.push(['Exercise goal met', `${fmt(w.mins)} minutes this week. You showed up.`, 'shoe']); }
   save();
-  if (wins.length) party(wins.map(x => x[0]).join(' + '), wins[0][1]);
+  if (wins.length) party(wins.map(x => x[0]).join(' + '), wins[0][1], false, wins[0][2]);
 }
 /* An undo or delete can drop a day back under a goal, so it can be earned again. */
 function revoke(k) {
@@ -200,7 +200,7 @@ function put(ctx, it) {
   else logItems([it], ctx.s, it.f.n);
 }
 const kcalOf = it => fmt(nut(it)[0]);
-const foodRow = (f, i, act) => { const it = { f, pi: 0, q: 1 }; return `<li><button class="item" data-i="${i}" data-do="open"><span>${esc(f.n)}<small>${esc(qtyText(it))}</small></span><b>${kcalOf(it)} cal</b></button><button class="ico" data-i="${i}" data-do="${act}" aria-label="Quick add ${esc(f.n)}">${ICON.plus}</button></li>`; };
+const foodRow = (f, i, act) => { const it = { f, pi: 0, q: 1 }; return `<li><button class="item" data-i="${i}" data-do="open">${art(artOf(f.n))}<span>${esc(f.n)}<small>${esc(qtyText(it))}</small></span><b>${kcalOf(it)} cal</b></button><button class="ico" data-i="${i}" data-do="${act}" aria-label="Quick add ${esc(f.n)}">${ICON.plus}</button></li>`; };
 
 function addView(ctx) {
   let q = '', shown = [];
@@ -215,7 +215,7 @@ function addView(ctx) {
           + `<button class="btn wide" data-do="new">Create “${esc(q.trim())}”</button>`;
       } else {
         const rec = recents(15); shown = [...rec, ...S.lib.filter(f => !rec.some(r => r.n === f.n))];
-        const meals = ctx.meal || !S.meals.length ? '' : `<h3 style="margin-top:12px">Saved meals</h3><ul class="list">${S.meals.map((m, i) => `<li><button class="item" data-i="${i}" data-do="meal"><span>${esc(m.name)}<small>${m.items.length} item${m.items.length === 1 ? '' : 's'}</small></span><b>${fmt(sum(m.items)[0])} cal</b></button><button class="ico" data-i="${i}" data-do="meal" aria-label="Add ${esc(m.name)}">${ICON.plus}</button></li>`).join('')}</ul>`;
+        const meals = ctx.meal || !S.meals.length ? '' : `<h3 style="margin-top:12px">Saved meals</h3><ul class="list">${S.meals.map((m, i) => `<li><button class="item" data-i="${i}" data-do="meal">${plateOf(m.items, 'tiny')}<span>${esc(m.name)}<small>${m.items.length} item${m.items.length === 1 ? '' : 's'}</small></span><b>${fmt(sum(m.items)[0])} cal</b></button><button class="ico" data-i="${i}" data-do="meal" aria-label="Add ${esc(m.name)}">${ICON.plus}</button></li>`).join('')}</ul>`;
         res.innerHTML = meals + (shown.length ? `<h3 style="margin-top:16px">Recent and your own foods</h3><ul class="list">${shown.map((f, i) => foodRow(f, i, 'quick')).join('')}</ul>` : `<p class="empty">Try “scrambled eggs”, “latte” or “chicken burrito”. Foods you use show up here for next time.</p>`)
           + `<button class="btn wide" data-do="new">Create a new food</button>`;
       }
@@ -239,7 +239,7 @@ function foodView(ctx, src, edit) {
   const it = { ...src };
   return function view() {
     const f = it.f, ps = portions(f);
-    box.innerHTML = head(f.n) + `
+    box.innerHTML = head(f.n) + `<div class="show cloth"><div class="dish">${art(artOf(f.n))}</div></div>
       ${edit && ctx.s !== undefined && ctx.s < 4 ? `<label class="f">Meal<select id="slot">${SLOTS.slice(0, 4).map((s, i) => `<option value="${i}" ${ctx.s === i ? 'selected' : ''}>${s}</option>`).join('')}</select></label>` : ''}
       <label class="f">Portion<select id="pi">${ps.map((p, i) => `<option value="${i}" ${i === it.pi ? 'selected' : ''}>${esc(p[0])}${f.u || p[1] === 1 || p[0] === 'ounce' ? '' : ` (${fmt(p[1])} g)`}</option>`).join('')}</select></label>
       <label class="f" for="qn">How many</label>
@@ -257,7 +257,7 @@ function foodView(ctx, src, edit) {
     $('#pi', box).onchange = e => { const was = grams(it), big = ps[it.pi][1] > 5; it.pi = +e.target.value; const name = ps[it.pi][0]; it.q = !f.u && (name === 'gram' || name === 'ounce') && big ? r1(was / ps[it.pi][1]) : name !== 'gram' && ps[it.pi][1] > 5 && !big ? 1 : it.q; qn.value = r1(it.q); tot(); };
     box.onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.q) { const st = portions(f)[it.pi][0] === 'gram' ? 10 : .5; it.q = Math.max(st, r1(it.q + st * b.dataset.q)); qn.value = it.q; tot(); }
+      if (b.dataset.q) { const st = portions(f)[it.pi][0] === 'gram' ? 10 : .5; it.q = Math.max(st, r1(it.q + st * b.dataset.q)); qn.value = it.q; tot(); bump($('.show .fi', box)); }
       if (b.id === 'go') {
         if (!it.q) { qn.focus(); return toast('Enter how many you had.'); }
         const out = { f, pi: it.pi, q: it.q };
@@ -308,7 +308,7 @@ function mealView(src, fresh) {
     box.innerHTML = head(fresh ? 'New saved meal' : 'Edit meal') + `<label class="f" style="margin-top:4px">Name<input id="mn" maxlength="60" placeholder="Weekday breakfast" value="${esc(m.name)}"></label>
       <label class="f">Usually eaten as<select id="ms"><option value="">Whatever fits the time of day</option>${SLOTS.slice(0, 4).map((s, i) => `<option value="${i}" ${m.s === i ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
       <div class="row sp" style="margin-top:18px"><h3>What’s in it</h3><span class="mute num">${fmt(n[0])} cal · ${r1(n[1])} g protein</span></div>
-      ${m.items.length ? `<ul class="list">${m.items.map((it, i) => `<li><button class="item" data-i="${i}"><span>${esc(it.f.n)}<small>${esc(qtyText(it))}</small></span><b>${kcalOf(it)} cal</b></button></li>`).join('')}</ul>` : '<p class="empty">Nothing yet. Search for the foods you usually have together.</p>'}
+      ${m.items.length ? `<ul class="list">${m.items.map((it, i) => `<li><button class="item" data-i="${i}">${art(artOf(it.f.n))}<span>${esc(it.f.n)}<small>${esc(qtyText(it))}</small></span><b>${kcalOf(it)} cal</b></button></li>`).join('')}</ul>` : '<p class="empty">Nothing yet. Search for the foods you usually have together.</p>'}
       <button class="btn wide" id="af">Add food</button><p class="err" role="alert"></p><button class="btn main wide" id="ok">Save meal</button>${fresh ? '' : '<button class="btn wide" id="rm">Delete meal</button>'}`;
     $('#mn', box).oninput = e => m.name = e.target.value;
     $('#ms', box).onchange = e => { if (e.target.value === '') delete m.s; else m.s = +e.target.value; };
@@ -332,7 +332,7 @@ const drinkFood = (n, l, std, k, c) => ({ n, v: [k, 0, c, 0, 0, 0, 0, std * 14],
 function drinkView() {
   const w = weekStat(cur), lim = S.goals.drinks;
   box.innerHTML = head('Add a drink') + `<p class="mute">${r1(w.drinks)} standard drinks this week${lim ? ` of your ${lim} limit` : ''}.</p>
-    <div class="chips">${DRINKS.map((d, i) => `<button data-i="${i}">${d[0]}<small>${d[1]} · ${d[3]} cal</small></button>`).join('')}</div>
+    <div class="chips pics">${DRINKS.map((d, i) => `<button data-i="${i}">${art(artOf(d[0]))}<span>${d[0]}<small>${d[1]} · ${d[3]} cal</small></span></button>`).join('')}</div>
     <h3 style="margin-top:24px">Something else</h3><form><label class="f">Name<input name="n" maxlength="60" placeholder="Mulled wine"></label>
     <div class="g3"><label class="f">Ounces<input name="oz" inputmode="decimal" required></label><label class="f">Alcohol %<input name="abv" inputmode="decimal" required></label><label class="f">Calories<input name="k" inputmode="decimal" placeholder="auto"></label></div>
     <p class="mute" id="est" style="margin-top:8px">Left on auto, calories count the alcohol only, not sugar or mixers.</p><button class="btn main wide">Add drink</button></form>
@@ -384,8 +384,8 @@ function setWeight(k, lb) {
   const newest = wKeys().pop() === k; let done = false;
   if (newest && g.weight && g.wStart !== g.weight) {
     const dir = Math.sign(g.weight - g.wStart), moved = (lb - g.wStart) * dir, unit = S.profile.unit === 'kg' ? 2 * KG : 5, mile = Math.floor(moved / unit + 1e-6);
-    if (moved >= Math.abs(g.weight - g.wStart) - 1e-6 && !g.wWon) { g.wWon = 1; done = true; party('Goal weight reached', `${showW(lb)} ${S.profile.unit}. All that patience paid off.`, true); }
-    else if (!g.wWon && mile > (g.wMile || 0)) { g.wMile = mile; done = true; party(`${mile * (unit === 5 ? 5 : 2)} ${S.profile.unit} closer`, 'A real milestone. Keep going at your own pace.'); }
+    if (moved >= Math.abs(g.weight - g.wStart) - 1e-6 && !g.wWon) { g.wWon = 1; done = true; party('Goal weight reached', `${showW(lb)} ${S.profile.unit}. All that patience paid off.`, true, 'scale'); }
+    else if (!g.wWon && mile > (g.wMile || 0)) { g.wMile = mile; done = true; party(`${mile * (unit === 5 ? 5 : 2)} ${S.profile.unit} closer`, 'A real milestone. Keep going at your own pace.', false, 'scale'); }
   }
   save(); render(); if (!done) toast('Weight logged');
 }
@@ -402,42 +402,80 @@ function wrap() {
   if (g.drinks) rows.push([w.drinks <= g.drinks, `Drinks: ${r1(w.drinks)} this week, limit ${g.drinks}`]);
   const nm = S.profile.name ? ', ' + S.profile.name : '';
   open(() => winsView(met ? `You met your goal${nm}` : low ? 'That looks like a light day' : `Day logged${nm}`, rows, low ? 'If you forgot to log something, add it now. If you haven’t eaten much, please have something.' : met ? '' : 'One day over doesn’t undo anything. You tracked it honestly, and that’s the habit that works.'));
-  if (met) { party('Calorie goal met', `${fmt(st.left)} to spare. Lovely day.`, true); }
+  if (met) { party('Calorie goal met', `${fmt(st.left)} to spare. Lovely day.`, true, 'dish'); }
 }
 
+/* ---------- the plate ---------- */
+/* Spots for 1 to 9 foods, as [x, y] in plate radii; size shrinks as the plate fills. */
+const ring = (n, rad, turn = 0) => Array.from({ length: n }, (_, i) => { const a = turn + i / n * 2 * Math.PI; return [Math.cos(a) * rad, Math.sin(a) * rad]; });
+const SPOTS = [, [[0, 0]], ring(2, .4, .3 + Math.PI), ring(3, .46, -Math.PI / 2), ring(4, .52, -2.2), ring(5, .56, -Math.PI / 2), ...[5, 6, 7, 8].map(n => [...ring(n, .64, -Math.PI / 2), [0, 0]])];
+const SIZE = [, 1.2, .92, .84, .76, .7, .64, .62, .57, .53];
+let plated = new Set();                               // items already shown, so only new ones drop in
+function plateOf(items, cls = '') {
+  const L = items.slice(-9), n = L.length;
+  return `<span class="food ${cls}" aria-hidden="true">${L.map((it, i) => {
+    const [x, y] = SPOTS[n][i], k = nut(it)[0], z = SIZE[n] * (n > 1 ? Math.min(1.14, .84 + k / 1300) : 1) * 50, isNew = !cls && !plated.has(it.id);
+    return `<i class="${isNew ? 'drop' : ''}" style="left:${50 + x * 50 - z / 2}%;top:${50 + y * 50 - z / 2}%;width:${z}%;--d:${i * 70}ms;--r:${(i * 37 % 25) - 12}deg">${art(artOf(it.f.n))}</i>`;
+  }).join('')}</span>`;
+}
+function bump(el) { if (el && el.animate && !calm.matches) el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.22) rotate(-6deg)' }, { transform: 'scale(.94) rotate(3deg)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' }); }
+function countTo(el, from, to) {
+  if (!el || calm.matches || document.hidden || Math.abs(from - to) < 1) return;
+  const t0 = performance.now(), f = now => { if (!el.isConnected) return; const p = Math.min(1, (now - t0) / 650); el.textContent = fmt(from + (to - from) * (1 - (1 - p) ** 3)); if (p < 1) requestAnimationFrame(f); };
+  el.textContent = fmt(from); requestAnimationFrame(f);
+}
+
+/* ---------- stickers ---------- all worked out from the log, nothing extra is stored */
+function stickers() {
+  const ks = Object.keys(S.days), won = w => ks.filter(k => S.days[k].won[w]).length, logged = ks.filter(k => S.days[k].food.length).length;
+  return [['dish', 'Balanced day', 'Finish a day within your calorie goal', ks.filter(k => (k < today() || S.days[k].wrap) && kcalMet(stat(k))).length],
+    ['egg', 'Protein power', 'Reach your protein goal', won('protein')], ['broccoli', 'Fiber hero', 'Reach your fiber goal', won('fiber')],
+    ['shoe', 'On the move', 'Reach your weekly exercise goal', won('ex')], ['star', 'Seven logged', 'Log food on any 7 days', Math.floor(logged / 7)],
+    ['scale', 'Milestone', 'Move 5 lb toward your goal weight', (S.goals.wMile || 0) + (S.goals.wWon ? 1 : 0)]];
+}
+const stickerCard = () => { const L = stickers(), got = L.filter(x => x[3]).length; return `<section class="card"><div class="row"><h2 class="grow">Stickers</h2><span class="mute num">${got} of ${L.length} earned</span></div><ul class="stick">${L.map(([a, n, how, c], i) => `<li class="${c ? 'got' : ''}" style="--r:${[-5, 3, -2, 4, -3, 5][i]}deg"><span class="st">${art(a)}${c > 1 ? `<b class="num">×${c}</b>` : ''}</span><strong>${n}</strong><small>${c ? 'Earned' : a === 'scale' && S.profile.unit === 'kg' ? 'Move 2 kg toward your goal weight' : how}</small></li>`).join('')}</ul></section>`; };
+
 /* ---------- pages ---------- */
-const RIM = 2 * Math.PI * 88;
+const RIM = 2 * Math.PI * 93;
+const SLOT_ART = ['pancakes', 'sandwich', 'pasta', 'strawberry', 'cocktail'], TINT = ['sun', 'leaf', 'coral', 'berry', 'rose'];
+const headCard = (tint, pic, title, val, btn) => `<div class="strip ${tint}">${art(pic)}<h2 class="grow">${title}</h2>${val ? `<span class="num val">${val}</span>` : ''}${btn}</div>`;
+const plusBtn = (a, label) => `<button class="ico add" data-a="${a}" aria-label="${label}">${ICON.plus}</button>`;
 const mini = (st, wk) => { const p = st.any ? Math.min(1, st.n[0] / st.budget) : 0, c = 2 * Math.PI * 13, over = st.left < -.5; return `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="var(--card)" stroke="var(--line)" stroke-width="4"/>${p ? `<circle cx="16" cy="16" r="13" fill="none" stroke="var(--${over ? 'tomato' : 'cobalt'})" stroke-width="4" stroke-dasharray="${p * c} ${c}" transform="rotate(-90 16 16)"/>` : ''}${over ? '<path d="M16 11v6M16 20.6v.1" stroke="var(--tomato)" stroke-width="2.6" stroke-linecap="round"/>' : wk && st.any && enough(st) ? '<path d="M11.5 16.4l3 3 6-6.6" fill="none" stroke="var(--cobalt)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' : ''}</svg>`; };
-const meter = (label, v, goal, unit, c, max) => `<div class="meter" style="--c:var(--${c})"><div class="row sp"><span class="row"><i class="dot"></i>${label}</span><span class="num">${r1(v) >= 100 ? fmt(v) : r1(v)}${goal ? ` / ${fmt(goal)}` : ''} ${unit}${goal ? max ? v > goal + .05 ? ' <span class="warn">over</span>' : '' : v >= goal ? ' <span class="tick">✓ met</span>' : '' : ''}</span></div>${goal ? `<div class="bar"><i style="width:${Math.min(100, v / goal * 100)}%"></i></div>` : ''}</div>`;
-let was = [0, 0];
+const meter = (label, v, goal, unit, c, max, pic) => `<div class="meter" style="--c:var(--${c})"><div class="row sp"><span class="row">${pic ? art(pic) : '<i class="dot"></i>'}${label}</span><span class="num">${r1(v) >= 100 ? fmt(v) : r1(v)}${goal ? ` / ${fmt(goal)}` : ''} ${unit}${goal ? max ? v > goal + .05 ? ' <span class="warn">over</span>' : '' : v >= goal ? ' <span class="tick">✓ met</span>' : '' : ''}</span></div>${goal ? `<div class="bar"><i style="width:${Math.min(100, v / goal * 100)}%"></i></div>` : ''}</div>`;
+let was = [0, 0], wasLeft = null;
 function pageToday() {
   const st = stat(cur), d = peek(cur), g = S.goals, w = weekStat(cur), over = st.left < -.5, wk = weekOf(cur), t = today();
   const hr = new Date().getHours(), hi = (hr < 4 ? 'Hello' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening') + (S.profile.name ? ', ' + S.profile.name : '');
-  const slot = i => { const L = d.food.filter(x => x.s === i), k = sum(L)[0]; if (i === 4 && !L.length) return `<section class="card"><div class="row"><h2 class="grow">Drinks</h2><button class="btn" data-a="drink">Add drink</button></div></section>`;
-    return `<section class="card"><div class="row"><h2 class="grow">${SLOTS[i]}</h2>${L.length ? `<span class="mute num">${fmt(k)} cal</span>` : ''}${i === 4 ? '<button class="btn" data-a="drink">Add drink</button>' : `<button class="ico" data-a="add" data-v="${i}" aria-label="Add to ${SLOTS[i]}">${ICON.plus}</button>`}</div>${L.length ? `<ul class="list">${L.map(it => `<li><button class="item" data-a="item" data-v="${it.id}"><span>${esc(it.f.n)}<small>${esc(qtyText(it))}</small></span><b>${kcalOf(it)}</b></button></li>`).join('')}</ul>${i < 4 ? `<button class="link" data-a="keep" data-v="${i}">Save as a meal</button>` : ''}` : ''}</section>`; };
-  return `<div class="row sp"><h1>${cur === t ? esc(hi) : dayName(cur)}</h1><div class="row" style="gap:0"><button class="ico" data-a="go" data-v="${shift(cur, -7)}" aria-label="Previous week">${ICON.prev}</button>${wk[6] < t ? `<button class="ico" data-a="go" data-v="${shift(cur, 7) > t ? t : shift(cur, 7)}" aria-label="Next week">${ICON.next}</button>` : ''}</div></div>
-  <div class="week">${wk.map(k => { const s = stat(k); return `<button class="day" data-a="go" data-v="${k}" ${k > t ? 'disabled' : ''} ${k === cur ? 'aria-current="date"' : ''} aria-label="${say(k)}${s.any ? `, ${fmt(s.n[0])} calories${s.left < 0 ? ', over goal' : ''}` : ''}">${mini(s, k < t)}${say(k, { weekday: 'short' })}</button>`; }).join('')}</div>
-  <div class="two"><div class="side"><section class="card ${over ? 'over' : ''}">
-    <div class="plate"><svg viewBox="0 0 210 210" aria-hidden="true"><circle cx="105" cy="107" r="99" fill="var(--shade)"/><circle cx="105" cy="105" r="99" fill="var(--card)" stroke="var(--line)"/><circle cx="105" cy="105" r="88" fill="none" stroke="var(--well)" stroke-width="16"/>
-      <circle class="arc" id="a1" cx="105" cy="105" r="88" fill="none" stroke="var(--cobalt)" stroke-width="16" transform="rotate(-90 105 105)" stroke-dasharray="${was[0]} 999"/><circle class="arc" id="a2" cx="105" cy="105" r="88" fill="none" stroke="var(--tomato)" stroke-width="16" transform="rotate(-90 105 105)" stroke-dasharray="${was[1]} 999"/>
-      <circle cx="105" cy="105" r="70" fill="var(--card)" stroke="var(--line)"/></svg>
-      <div class="mid"><span class="big">${fmt(Math.abs(st.left))}</span><span>${over ? 'calories over' : 'calories left'}</span></div></div>
-    <div class="eq num mute"><span><b style="color:var(--ink)">${fmt(st.goal)}</b>goal</span><span><b style="color:var(--ink)">${fmt(st.n[0])}</b>eaten</span><span><b style="color:var(--ink)">${fmt(st.burn)}</b>burned${S.exBack ? '' : ' (not added)'}</span></div>
-    ${over ? `<p class="mute" style="margin-top:10px;text-align:center">A bit past ${cur === t ? 'today’s' : 'that day’s'} goal. One day doesn’t decide anything.</p>` : ''}
-    ${meter('Protein', st.n[1], g.protein, 'g', 'cobalt')}${meter('Fiber', st.n[4], g.fiber, 'g', 'pea')}
+  const slot = i => { const L = d.food.filter(x => x.s === i), k = sum(L)[0];
+    return `<section class="card slot">${headCard(TINT[i], SLOT_ART[i], SLOTS[i], L.length ? `${fmt(k)} cal` : '', i === 4 ? plusBtn('drink', 'Add a drink') : `<button class="ico add" data-a="add" data-v="${i}" aria-label="Add to ${SLOTS[i]}">${ICON.plus}</button>`)}${L.length ? `<ul class="list">${L.map(it => `<li><button class="item" data-a="item" data-v="${it.id}">${art(artOf(it.f.n))}<span>${esc(it.f.n)}<small>${esc(qtyText(it))}</small></span><b>${kcalOf(it)}</b></button></li>`).join('')}</ul>${i < 4 ? `<button class="link" data-a="keep" data-v="${i}">Save as a meal</button>` : ''}` : ''}</section>`; };
+  const eats = d.food.filter(x => x.s !== 4), sips = d.food.filter(x => x.s === 4).slice(-3), ask = ['What’s for breakfast?', 'What’s for lunch?', 'What’s for dinner?', 'Snack time?'][nowSlot()];
+  return `<header class="band"><div class="row sp"><h1>${cur === t ? esc(hi) : dayName(cur)}</h1><div class="row" style="gap:0"><button class="ico" data-a="go" data-v="${shift(cur, -7)}" aria-label="Previous week">${ICON.prev}</button>${wk[6] < t ? `<button class="ico" data-a="go" data-v="${shift(cur, 7) > t ? t : shift(cur, 7)}" aria-label="Next week">${ICON.next}</button>` : ''}</div></div>
+  <div class="week">${wk.map(k => { const s = stat(k); return `<button class="day" data-a="go" data-v="${k}" ${k > t ? 'disabled' : ''} ${k === cur ? 'aria-current="date"' : ''} aria-label="${say(k)}${s.any ? `, ${fmt(s.n[0])} calories${s.left < 0 ? ', over goal' : ''}` : ''}">${mini(s, k < t)}${say(k, { weekday: 'short' })}</button>`; }).join('')}</div></header>
+  <div class="two"><div class="side"><section class="card hero ${over ? 'over' : ''}">
+    <div class="table cloth"><button class="plate" data-a="plate" aria-label="Your plate: ${d.food.length} item${d.food.length === 1 ? '' : 's'}. Add food"><svg viewBox="0 0 210 210" aria-hidden="true"><circle cx="105" cy="110" r="103" fill="var(--shade)"/><circle cx="105" cy="105" r="103" fill="var(--china)"/><circle cx="105" cy="105" r="93" fill="none" stroke="var(--rim)" stroke-width="13"/>
+      <circle class="arc" id="a1" cx="105" cy="105" r="93" fill="none" stroke="var(--cobalt)" stroke-width="13" transform="rotate(-90 105 105)" stroke-dasharray="${was[0]} 999"/><circle class="arc" id="a2" cx="105" cy="105" r="93" fill="none" stroke="var(--tomato)" stroke-width="13" transform="rotate(-90 105 105)" stroke-dasharray="${was[1]} 999"/>
+      <circle cx="105" cy="105" r="80" fill="var(--china)" stroke="var(--rim)" stroke-width="1.500"/><path d="M42 78c8-20 22-32 40-38" fill="none" stroke="var(--rim)" stroke-width="3" stroke-linecap="round"/></svg>
+      ${eats.length ? plateOf(eats) : `<span class="ask">${cur === t ? ask : 'Nothing logged'}<small>Tap to add food</small></span>`}</button>
+      <svg class="fork" viewBox="0 0 30 150" aria-hidden="true"><path d="M4 4v34q0 10 7 12v88q0 8 4 8t4-8V50q7-2 7-12V4h-4v30h-5V4h-4v30H8V4Z"/></svg>
+      ${sips.length ? `<span class="sips" aria-hidden="true">${sips.map(x => art(artOf(x.f.n), plated.has(x.id) ? '' : 'drop')).join('')}</span>` : '<svg class="knife" viewBox="0 0 24 150" aria-hidden="true"><path d="M5 4q17 20 14 64h-6v70q0 8-4 8t-4-8Z"/></svg>'}</div>
+    <div class="tell"><span class="big num" id="big">${fmt(Math.abs(st.left))}</span><span>${over ? `calories over ${cur === t ? 'today’s' : 'that day’s'} goal` : 'calories left'}</span></div>
+    ${over ? '<p class="mute" style="text-align:center">One day doesn’t decide anything.</p>' : ''}
+    <div class="eq num"><span><b>${fmt(st.goal)}</b>goal</span><span><b>${fmt(st.n[0])}</b>eaten</span><span><b>${fmt(st.burn)}</b>burned${S.exBack ? '' : ' (not added)'}</span></div>
+    ${meter('Protein', st.n[1], g.protein, 'g', 'cobalt', 0, 'egg')}${meter('Fiber', st.n[4], g.fiber, 'g', 'pea', 0, 'broccoli')}
     <p class="mute num" style="margin-top:12px">Carbs ${fmt(st.n[2])} g · Fat ${fmt(st.n[3])} g · Sugar ${fmt(st.n[5])} g · Sodium ${fmt(st.n[6])} mg</p>
-    <h3 style="margin-top:18px">This week</h3>${meter('Exercise', w.mins, g.ex, 'min', 'butter')}${meter('Alcohol', w.drinks, g.drinks, 'drinks', 'plum', 1)}
-    ${d.food.length ? `<button class="btn wide" data-a="wrap">Wrap up the day</button>` : ''}
+    ${g.ex || g.drinks ? `<h3 style="margin-top:20px">This week</h3>` : ''}${meter('Exercise', w.mins, g.ex, 'min', 'butter', 0, 'shoe')}${meter('Alcohol', w.drinks, g.drinks, 'drinks', 'plum', 1, 'cocktail')}
+    ${d.food.length ? `<button class="btn main wide" data-a="wrap">Wrap up the day</button>` : ''}
   </section></div><div>${[0, 1, 2, 3, 4].map(slot).join('')}
-    <section class="card"><div class="row"><h2 class="grow">Exercise</h2>${d.ex.length ? `<span class="mute num">${fmt(st.burn)} cal</span>` : ''}<button class="ico" data-a="move" aria-label="Add exercise">${ICON.plus}</button></div>${d.ex.length ? `<ul class="list">${d.ex.map(x => `<li><button class="item" data-a="moved" data-v="${x.id}"><span>${esc(x.n)}<small>${fmt(x.m)} min</small></span><b>${fmt(x.k)}</b></button></li>`).join('')}</ul>` : ''}</section>
-    <section class="card"><div class="row"><h2 class="grow">Weight</h2>${S.weights[cur] ? `<span class="num">${showW(S.weights[cur])} ${S.profile.unit}</span>` : ''}<button class="btn" data-a="weigh">${S.weights[cur] ? 'Change' : 'Log weight'}</button></div></section>
+    <section class="card slot">${headCard('amber', 'shoe', 'Exercise', d.ex.length ? `${fmt(st.burn)} cal` : '', plusBtn('move', 'Add exercise'))}${d.ex.length ? `<ul class="list">${d.ex.map(x => `<li><button class="item" data-a="moved" data-v="${x.id}">${art(moveArt(x.n))}<span>${esc(x.n)}<small>${fmt(x.m)} min</small></span><b>${fmt(x.k)}</b></button></li>`).join('')}</ul>` : ''}</section>
+    <section class="card slot">${headCard('mint', 'scale', 'Weight', S.weights[cur] ? `${showW(S.weights[cur])} ${S.profile.unit}` : '', plusBtn('weigh', 'Log weight'))}</section>
   </div></div>`;
 }
+const band = t => `<header class="band slim"><h1>${t}</h1></header>`;
 function pageMeals() {
-  return `<h1>Meals and foods</h1><section class="card"><div class="row"><h2 class="grow">Saved meals</h2><button class="btn" data-a="newmeal">New meal</button></div>
-  ${S.meals.length ? `<ul class="list">${S.meals.map(m => `<li><button class="item" data-a="editmeal" data-v="${m.id}"><span>${esc(m.name)}<small>${esc(m.items.map(i => i.f.n.split(',')[0]).join(', '))}</small></span><b>${fmt(sum(m.items)[0])} cal</b></button><button class="btn main" style="margin-left:12px;padding:0 14px" data-a="eatmeal" data-v="${m.id}" aria-label="Add ${esc(m.name)} to ${dayName(cur)}">Add</button></li>`).join('')}</ul><p class="mute" style="margin-top:8px">Add puts the whole meal on ${cur === today() ? 'today' : dayName(cur)}.</p>` : '<p class="empty">Save the breakfast or snack you have all the time, then add it with one tap. You can also save one from anything you’ve logged on Today.</p>'}</section>
+  return `${band('Meals and foods')}<section class="card"><div class="row"><h2 class="grow">Saved meals</h2><button class="btn" data-a="newmeal">New meal</button></div>
+  ${S.meals.length ? `<ul class="list">${S.meals.map(m => `<li><button class="item" data-a="editmeal" data-v="${m.id}">${plateOf(m.items, 'tiny')}<span>${esc(m.name)}<small>${esc(m.items.map(i => i.f.n.split(',')[0]).join(', '))}</small></span><b>${fmt(sum(m.items)[0])} cal</b></button><button class="btn main" style="margin-left:12px;padding:0 14px" data-a="eatmeal" data-v="${m.id}" aria-label="Add ${esc(m.name)} to ${dayName(cur)}">Add</button></li>`).join('')}</ul><p class="mute" style="margin-top:8px">Add puts the whole meal on ${cur === today() ? 'today' : dayName(cur)}.</p>` : '<p class="empty">Save the breakfast or snack you have all the time, then add it with one tap. You can also save one from anything you’ve logged on Today.</p>'}</section>
   <section class="card"><div class="row"><h2 class="grow">My foods</h2><button class="btn" data-a="newfood">New food</button></div>
-  ${S.lib.length ? `<ul class="list">${S.lib.map(f => `<li><button class="item" data-a="editfood" data-v="${f.id}"><span>${esc(f.n)}<small>${esc(f.p[0][0])}</small></span><b>${kcalOf({ f, pi: 0, q: 1 })} cal</b></button></li>`).join('')}</ul>` : '<p class="empty">Foods you create from a label show up here and come first in search.</p>'}</section>
+  ${S.lib.length ? `<ul class="list">${S.lib.map(f => `<li><button class="item" data-a="editfood" data-v="${f.id}">${art(artOf(f.n))}<span>${esc(f.n)}<small>${esc(f.p[0][0])}</small></span><b>${kcalOf({ f, pi: 0, q: 1 })} cal</b></button></li>`).join('')}</ul>` : '<p class="empty">Foods you create from a label show up here and come first in search.</p>'}</section>
   <p class="mute" style="margin-top:14px">${DB.length ? fmt(DB.length) + ' foods in the library, from USDA FoodData Central.' : ''}</p>`;
 }
 let span = 14, wspan = 90;
@@ -446,7 +484,7 @@ function pageProgress() {
   const t = today(), ks = Array.from({ length: span }, (_, i) => shift(t, i - span + 1)), st = ks.map(stat), logged = st.filter(s => s.any), top = Math.max(S.goals.kcal * 1.15, ...st.map(s => s.n[0])) || 1;
   const avg = logged.length ? logged.reduce((a, s) => a + s.n[0], 0) / logged.length : 0, on = st.filter(kcalMet).length, w = weekStat(t);
   const u = S.profile.unit, all = wKeys(), from = shift(t, -wspan), wk = all.filter(k => k >= from);
-  return `<h1>Progress</h1><section class="card"><div class="row"><h2 class="grow">Calories</h2></div>${seg('span', [[7, '7 days'], [14, '2 weeks'], [30, '30 days']], span)}
+  return `${band('Progress')}${stickerCard()}<section class="card"><div class="row"><h2 class="grow">Calories</h2></div>${seg('span', [[7, '7 days'], [14, '2 weeks'], [30, '30 days']], span)}
     ${logged.length ? `<p class="mute num" id="kread" aria-live="polite" style="margin-top:12px">Average ${fmt(avg)} a day. On goal ${on} of ${logged.length} logged day${logged.length === 1 ? '' : 's'}.</p>
     <div class="bars">${st.map((s, i) => `<button data-read="${say(ks[i])}: ${s.any ? `${fmt(s.n[0])} calories, ${fmt(Math.abs(s.left))} ${s.left < 0 ? 'over' : 'under'}` : 'nothing logged'}" aria-label="${say(ks[i])}, ${fmt(s.n[0])} calories"><i class="${s.left < -.5 ? 'o' : ''}" style="height:${s.n[0] / top * 100}%"></i></button>`).join('')}<div class="goal" style="bottom:${S.goals.kcal / top * 100}%"><span>goal</span></div></div>
     <div class="axis">${ks.map((k, i) => `<span>${span === 7 ? say(k, { weekday: 'short' }) : span === 14 ? toDate(k).getDate() : i % 5 === 4 ? toDate(k).getDate() : ''}</span>`).join('')}</div>
@@ -455,7 +493,7 @@ function pageProgress() {
   <section class="card"><div class="row"><h2 class="grow">Weight</h2><button class="btn" data-a="weigh">Log weight</button></div>
     ${all.length ? seg('wspan', [[30, '30 days'], [90, '3 months'], [365, '1 year'], [9999, 'All']], wspan) + `<p class="mute num" id="wread" aria-live="polite" style="margin-top:12px">${wk.length ? `Now ${showW(S.weights[all[all.length - 1]])} ${u}. ${wk.length > 1 ? change(S.weights[wk[wk.length - 1]] - S.weights[wk[0]]) + ' since ' + say(wk[0], { month: 'short', day: 'numeric' }) + '.' : ''}` : 'No entries in this range.'}</p>${wk.length > 1 ? '<svg class="chart" id="wchart" role="img" aria-label="Weight over time"></svg>' : wk.length ? '<p class="empty">Log a second weight to see the line.</p>' : ''}` : '<p class="empty">No weights yet. Same time of day each time gives the steadiest line.</p>'}
     ${S.goals.weight && all.length ? `<p class="mute num">Goal ${showW(S.goals.weight)} ${u}, ${S.goals.wWon ? 'reached' : showW(Math.abs(lastW() - S.goals.weight)) + ' ' + u + ' to go'}.</p>` : ''}</section>
-  <section class="card"><h2>This week</h2>${meter('Exercise', w.mins, S.goals.ex, 'min', 'butter')}${meter('Alcohol', w.drinks, S.goals.drinks, 'drinks', 'plum', 1)}</section>`;
+  <section class="card"><h2>This week</h2>${meter('Exercise', w.mins, S.goals.ex, 'min', 'butter', 0, 'shoe')}${meter('Alcohol', w.drinks, S.goals.drinks, 'drinks', 'plum', 1, 'cocktail')}</section>`;
 }
 const change = lb => Math.abs(lb) < .05 ? 'No change' : `${lb < 0 ? 'Down' : 'Up'} ${showW(Math.abs(lb))} ${S.profile.unit}`;
 function drawWeight() {
@@ -489,7 +527,7 @@ function readGoals(f) {
   save(); return true;
 }
 function pageGoals() {
-  return `<h1>Goals and settings</h1><div class="two" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))"><section class="card"><form id="gform">${goalFields()}<button class="btn main wide">Save goals</button></form></section>
+  return `${band('Goals and settings')}<div class="two" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))"><section class="card"><form id="gform">${goalFields()}<button class="btn main wide">Save goals</button></form></section>
   <div><section class="card"><h2>Settings</h2><label class="f">Your name<input id="pname" maxlength="30" value="${esc(S.profile.name)}"></label><label class="f">Weight unit<select id="punit"><option value="lb">Pounds</option><option value="kg" ${S.profile.unit === 'kg' ? 'selected' : ''}>Kilograms</option></select></label>
     <label class="row" style="margin-top:18px"><input type="checkbox" id="exb" ${S.exBack ? 'checked' : ''}><span>Add calories burned to the day’s goal</span></label></section>
   <section class="card"><h2>Backup</h2><p class="mute" style="margin-top:6px">Your log lives only in this browser on this device. Save a copy now and then, or to move to a new phone.</p><div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn" data-a="export">Save a copy</button><label class="btn" style="cursor:pointer">Restore a copy<input type="file" id="imp" accept=".json,application/json" hidden></label></div></section></div></div>
@@ -530,7 +568,7 @@ function render() {
   const pages = { today: pageToday, meals: pageMeals, progress: pageProgress, goals: pageGoals };
   $('#app').innerHTML = pages[tab]();
   document.querySelectorAll('.tabs [data-v]').forEach(b => b.dataset.v === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  if (tab === 'today') { const st = stat(cur), a = Math.min(1, st.n[0] / st.budget) * RIM, o = st.left < -.5 ? Math.min(1, -st.left / st.budget) * RIM : 0; was = [a, o]; $('#a1').getBoundingClientRect(); $('#a1').style.strokeDasharray = `${a} 999`; $('#a2').style.strokeDasharray = `${o} 999`; }
+  if (tab === 'today') { const st = stat(cur), a = Math.min(1, st.n[0] / st.budget) * RIM, o = st.left < -.5 ? Math.min(1, -st.left / st.budget) * RIM : 0; was = [a, o]; if (wasLeft !== null) countTo($('#big'), Math.abs(wasLeft), Math.abs(st.left)); wasLeft = st.left; if (!dlg.open) peek(cur).food.forEach(x => plated.add(x.id)); $('#a1').getBoundingClientRect(); $('#a1').style.strokeDasharray = `${a} 999`; $('#a2').style.strokeDasharray = `${o} 999`; }
   if (tab === 'progress') drawWeight();
   if (tab === 'goals') {
     $('#gform').onsubmit = e => { e.preventDefault(); if (readGoals(e.target)) { toast(S.goals.kcal < 1200 ? 'Saved. Under 1,200 a day is best done with a doctor’s guidance.' : 'Goals saved'); render(); } };
@@ -548,6 +586,7 @@ const ACT = {
   go: v => { cur = v > today() ? today() : v; render(); },
   add: v => open(addView({ s: v === undefined ? nowSlot() : +v })),
   drink: () => open(drinkView), move: () => open(moveView()), weigh: () => open(weightView), wrap,
+  plate: () => ACT.add(),
   moved: v => open(moveView(day(cur).ex.find(x => x.id === v))),
   item: v => { const k = cur, it = day(k).food.find(x => x.id === v); open(foodView({ s: it.s }, it, { save: x => { Object.assign(it, x); checkGoals(k); }, remove: () => { const L = day(k).food, i = L.indexOf(it); L.splice(i, 1); save(); toast(`Removed ${it.f.n}`, () => day(k).food.splice(i, 0, it)); } })); },
   keep: v => open(mealView({ id: uid(), name: '', s: +v, items: peek(cur).food.filter(x => x.s === +v).map(({ f, pi, q }) => ({ f, pi, q })) }, true)),

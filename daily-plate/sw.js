@@ -1,5 +1,5 @@
 // Network first so a push shows up right away; the cache only serves when offline.
-const C = 'daily-plate-1', FILES = ['./', 'app.js', 'style.css', 'foods.json', 'manifest.webmanifest', 'icon.svg'];
+const C = 'daily-plate-2', FILES = ['./', 'app.js', 'food-art.js', 'style.css', 'foods.json', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(clients.claim()));
 self.addEventListener('fetch', e => {
