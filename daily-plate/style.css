@@ -178,3 +178,5 @@ dialog .toast{bottom:20px}
 .wins{list-style:none;padding:0;margin:16px 0 0}.wins li{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
 .wins svg{width:26px;height:26px;flex:none}
 footer{margin-top:22px;text-align:center}footer a{color:var(--mute);font-size:13px}
+/* some phones leave a gap under a fixed bar while their toolbar slides away */
+.tabs::after{content:"";position:absolute;top:100%;left:0;right:0;height:140px;background:var(--card)}
