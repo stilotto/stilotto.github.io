@@ -41,7 +41,7 @@ turned on appears under https://stilotto.github.io/<repo>/.
 
 ## Projects listed
 
-- Daily Plate: /daily-plate/ (lives in this repo; calorie tracker, not a game. index.html + app.js + food-art.js (drawn food icons and the name-to-icon rules) + style.css, no build step. foods.json is generated from USDA downloads by tools/build-foods.py; chains.json (Starbucks, Dunkin) by tools/build-chains.py. User data is localStorage only, so keep `daily-plate.v1` readable when changing the data shape. `?name=X` prefills the welcome name; keep personal names out of the public files; on every release bump V in sw.js and the ?v= numbers in index.html)
+- Daily Plate: /daily-plate/ (lives in this repo; calorie tracker, not a game. index.html + app.js + food-art.js (drawn food icons and the name-to-icon rules) + style.css, no build step. foods.json is generated from USDA downloads by tools/build-foods.py; chains.json (Starbucks, Dunkin) by tools/build-chains.py; brands.json (62,000 packaged foods) by tools/build-brands.py. scan.js reads nutrition label photos on the device with the vendored recognizer in vendor/ocr/; photos are never uploaded or stored. User data is localStorage only, so keep `daily-plate.v1` readable when changing the data shape. `?name=X` prefills the welcome name; keep personal names out of the public files; on every release bump V in sw.js and the ?v= numbers in index.html)
 - The Hiking Staff: /hiking-spree/ (lives in this repo as hiking-spree/index.html, single file, no build step)
 - MMO Healer: /mmo-healer/ (repo stilotto/mmo-healer, multi-file ES modules, no build step)
 - The Hundred: /arena/ (repo stilotto/arena, index.html + engine.js + ui.js, no build step)

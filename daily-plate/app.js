@@ -34,12 +34,14 @@ function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch (e) { toast('Could not save: this browser’s storage is full or blocked.'); }
 }
-let tab = 'today', cur = today(), lastDay = today(), DB = [], dbState = 'loading';
+let tab = 'today', cur = today(), lastDay = today(), DB = [], dbState = 'loading', brands = 0;
 const peek = k => S.days[k] || { food: [], ex: [], won: {} };
 const day = k => S.days[k] || (S.days[k] = { food: [], ex: [], won: {} });
 
 /* ---------- maths ---------- */
-const portions = f => f.u ? f.p : [...f.p, ['gram', 1], ['ounce', 28.35]];
+/* "4 crackers" also offers "1 cracker"; it goes last so saved portion numbers keep their meaning. */
+const single = f => { const m = f.p[0][0].match(/^(\d+) ([a-z]+)s$/); if (!m || m[1] < 2 || f.p[0][2] || /^(cup|tbsp|tablespoon|tsp|teaspoon|ounce|oz|gram|serving)$/.test(m[2])) return []; const p = ['1 ' + m[2].replace(/^(?!cook|brown|smooth|pie)(.*)ie$/, '$1y'), f.p[0][1] / m[1]]; p.each = 1; return [p]; };
+const portions = f => f.u ? f.p : [...f.p, ['gram', 1], ['ounce', 28.35], ...single(f)];
 const grams = it => (portions(it.f)[it.pi] || portions(it.f)[0])[1] * it.q;
 /* Coffee-shop sizes carry their own numbers, since a Venti isn't just a bigger Tall. */
 const nut = it => { const p = portions(it.f)[it.pi] || portions(it.f)[0], g = p[1] * it.q / 100; return (p[2] || it.f.v).map(x => x * g); };
@@ -62,18 +64,26 @@ const lastW = () => { const k = wKeys(); return k.length ? S.weights[k[k.length 
 const nowSlot = () => { const h = new Date().getHours() + new Date().getMinutes() / 60; return h < 4 ? 3 : h < 10.5 ? 0 : h < 15 ? 1 : h < 17 ? 3 : h < 21 ? 2 : 3; };
 
 /* ---------- food search ---------- */
-const stem = w => w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.length > 4 && /(ch|sh|x|ss|to)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w;
+const stem = w => /^(cook|brown|smooth|vegg|hoag)ies$/.test(w) ? w.slice(0, -1) : w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.length > 4 && /(ch|sh|x|ss|to)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w;
 const words = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').replace(/\b(oat|almond|coconut|soy|cashew|rice)milk/g, '$1 milk').replace(/\b(non|low)[- ]fat\b/g, '$1fat').split(/[^a-z0-9%]+/).filter(Boolean).map(stem);
-const index = (f, own) => ({ f, own, w: words(f.n), heads: f.n.split(',').slice(0, 2).map(x => words(x).join(' ')) });
+const WID = new Map(), WORDS = [], VOCAB = [];        // every word used in food names gets a number; VOCAB counts the library foods using it
+const wid = w => { let i = WID.get(w); if (i === undefined) { WID.set(w, i = WORDS.length); WORDS.push(w); VOCAB.push(0); } return i; };
+const uses = w => VOCAB[WID.get(w)] || 0;
+const index = (f, own) => ({ f, own, w: words(f.n).map(wid), heads: f.n.split(',').slice(0, 2).map(x => words(x).join(' ')) });
 const ODD = /unheated|unprepared|frozen mixture|dried|powder|dehydrated|creamed|mechanically|uncooked|dry mix/i;
 const get = u => fetch(u).then(r => { if (!r.ok) throw r.status; return r.json(); });
 Promise.all([get('foods.json'), get('chains.json').catch(() => ({ foods: [] }))]).then(([j, c]) => {
-  DB = j.foods.map(([n, v, p]) => index({ n, v, p }));
+  const count = e => { for (const w of new Set(e.w)) VOCAB[w]++; return e; };
+  DB = j.foods.map(([n, v, p]) => count(index({ n, v, p })));
   repair();
-  for (const [n, d, sizes] of c.foods) { const p = sizes.map(([l, v]) => [l, 100, [...v, 0]]), e = index({ n, v: p[d][2], p, u: 1, d }); e.chain = 1; DB.push(e); } dbState = 'ok'; VOCAB = new Map(); for (const e of DB) for (const w of new Set(e.w)) VOCAB.set(w, (VOCAB.get(w) || 0) + 1); document.dispatchEvent(new Event('foods'));
+  for (const [n, d, sizes] of c.foods) { const p = sizes.map(([l, v]) => [l, 100, [...v, 0]]), e = index({ n, v: p[d][2], p, u: 1, d }); e.chain = 1; DB.push(count(e)); } dbState = 'ok'; document.dispatchEvent(new Event('foods'));
+  /* 60,000 grocery brands follow, a slice at a time so the app never stalls */
+  get('brands.json').then(async b => {
+    for (let i = 0; i < b.foods.length; i += 1500) { for (const [n, v, p, ml] of b.foods.slice(i, i + 1500)) { const e = count(index(ml ? { n, v, p, u: 1 } : { n, v, p })); e.chain = e.brand = 1; e.heads = [words(n).join(' ')]; DB.push(e); } await new Promise(r => setTimeout(r)); }
+    brands = 1; document.dispatchEvent(new Event('foods'));
+  }).catch(() => {});
 }).catch(() => { dbState = 'fail'; document.dispatchEvent(new Event('foods')); });
 /* ---- search: reads a phrase the way people type it, e.g. "medium iced latte oat milk", "2 eggs", "cup of rice" ---- */
-let VOCAB = new Map();                                // every word used in food names, with how many foods use it
 const FILLER = new Set('nf ns raw fresh as to and or with without from the made type all regular plain cooked whole boiled baked grilled fish'.split(' '));
 const NOISE = new Set('a an the of with and some my in on from for i had one w plus'.split(' '));
 /* A size asked for by one shop's name also finds the other shop's. */
@@ -81,7 +91,7 @@ const SIZES = { small: ['small', 'tall'], medium: ['medium', 'grande'], large: [
 const UNITS = { cup: 'cup', slice: 'slice', piece: 'piece', tbsp: 'tablespoon', tablespoon: 'tablespoon', tsp: 'teaspoon', teaspoon: 'teaspoon', bowl: 'bowl', can: 'can', bottle: 'bottle', glass: 'glass', serving: 'serving', gram: 'gram', g: 'gram', ounce: 'ounce', oz: 'ounce' };
 const COUNT = { half: .5, two: 2, three: 3, four: 4, five: 5, six: 6 };
 /* Whole phrases first, then single words that mean the same thing. */
-const PHRASES = [[/\bsbux\b|\bstar ?bucks?\b/g, 'starbucks'], [/\bdunkin\W{0,2}s?\s*do(ugh)?nuts?\b|\bdunkins\b|\bdunkin['’]?(?=\s|$)|\bdunkin donuts\b/g, 'dunkin'], [/\bfrapp?e?s?\b/g, 'frappuccino'], [/\boj\b/g, 'orange juice'], [/\bpb ?(&|and|n) ?j\b/g, 'peanut butter jelly sandwich'], [/\bpb\b/g, 'peanut butter'],
+const PHRASES = [[/^(\s*\d*\s*)oreos?\s*$/, '$1oreo chocolate sandwich cookie'], [/\bsbux\b|\bstar ?bucks?\b/g, 'starbucks'], [/\bdunkin\W{0,2}s?\s*do(ugh)?nuts?\b|\bdunkins\b|\bdunkin['’]?(?=\s|$)|\bdunkin donuts\b/g, 'dunkin'], [/\bexpresso\b/g, 'espresso'], [/\bfrapp?e?s?\b/g, 'frappuccino'], [/\boj\b/g, 'orange juice'], [/\bpb ?(&|and|n) ?j\b/g, 'peanut butter jelly sandwich'], [/\bpb\b/g, 'peanut butter'],
   [/\bdiet (coke|pepsi|cola|soda)\b/g, 'soft drink cola diet'], [/^\s*(coke|pepsi|soda|cola)\s*$/g, 'soft drink cola'], [/\bshort ribs?\b/g, 'shortribs'], [/\bmac (&|and|n) cheese\b/g, 'macaroni cheese'], [/\b(extra large|x-?large)\b/g, 'xl'], [/\bfl\.? ?oz\b/g, 'oz'], [/\b(\d+(?:\.\d+)?) ?(g|oz)\b/g, '$1 $2'], [/\bzero sugar\b|\bno sugar\b/g, 'sugar free'], [/\bfat[- ]free\b|\bskimmed\b/g, 'nonfat']];
 const SAME = { nonfat: ['skim', 'fat'], skim: ['nonfat'], decaf: ['decaffeinated'], veggie: ['vegetable'], mayo: ['mayonnaise'], bbq: ['barbecue'], coke: ['cola'], soda: ['cola', 'soft'], burger: ['hamburger', 'cheeseburger'], doughnut: ['donut'], donut: ['doughnut'], fry: ['fries', 'french'], fries: ['fry'], parm: ['parmesan'], mozz: ['mozzarella'], choc: ['chocolate'], strawb: ['strawberry'], yoghurt: ['yogurt'], shake: ['milkshake'], zucchini: ['squash'], garbanzo: ['chickpea'], chickpea: ['garbanzo'], cilantro: ['coriander'], sub: ['submarine'], cocoa: ['chocolate'], ice: ['iced'], iced: ['cold'], cold: ['iced'], jam: ['jelly'], jelly: ['jam'], prawn: ['shrimp'], oatmeal: ['oat'] };
 function near(a, b, max) {                            // edit distance, counting a swapped pair as one slip
@@ -109,18 +119,18 @@ function parse(q) {
   return { t: [...new Set(t)], hints, qty };
 }
 /* For each typed word, which food-name words count as a match, and how strongly. */
-function matcher(t) {
-  const all = new Set(VOCAB.keys()); S.lib.forEach(f => words(f.n).forEach(w => all.add(w)));
-  const out = [];
+function matcher(t, mine) {
+  const out = [], N = WORDS.length;
   for (let i = 0; i < t.length; i++) {
-    let a = t[i]; const m = new Map(), put = (w, n) => { if (all.has(w) && n > (m.get(w) || 0)) m.set(w, n); };
-    if (!all.has(a) && a.length > 5) {                // "icedlatte" typed as one word
-      for (let k = 3; k <= a.length - 3; k++) { const x = stem(a.slice(0, k)), y = stem(a.slice(k)); if ((VOCAB.get(x) || 0) > 3 && (VOCAB.get(y) || 0) > 3) { t.splice(i, 1, x, y); a = x; break; } }
+    let a = t[i]; const m = new Uint8Array(N), put = (w, n) => { const k = WID.get(w); if (k !== undefined && n > m[k]) { m[k] = n; any = true; } }; let any = false;
+    if (!WID.has(a) && a.length > 5) {                // "icedlatte" typed as one word
+      for (let k = 3; k <= a.length - 2; k++) { const x = stem(a.slice(0, k)), y = stem(a.slice(k)); if (uses(x) > 20 && uses(y) > 20) { t.splice(i, 1, x, y); a = x; break; } }
     }
     put(a, 30); (SAME[a] || []).forEach(w => put(w, 24));
     if (i + 1 < t.length) put(stem(a + t[i + 1]), 28); if (i) put(stem(t[i - 1] + a), 28);   // "cheese burger" is cheeseburger
-    if (a.length > 1) for (const w of all) if (w.startsWith(a)) put(w, 12);
-    if (!m.size && a.length > 3) for (const w of all) if (w.length > 3 && (w[0] === a[0] || a.length > 5) && near(a, w, a.length > 6 ? 2 : 1)) put(w, 10);
+    if (a.length > 1) for (let k = 0; k < N; k++) if (m[k] < 12 && WORDS[k].startsWith(a)) { m[k] = 12; any = true; }
+    /* a slip: nothing fits, or only a rare word that is probably someone else's typo of a common one */
+    const n0 = uses(a), rare = any && n0 < 25 && !mine.has(WID.get(a)) && WID.has(a); if ((!any || rare) && a.length > 3) for (let k = 0; k < N; k++) { const w = WORDS[k]; if (w.length > 3 && VOCAB[k] > (rare ? Math.max(40, 8 * n0) : 1) && (w[0] === a[0] || a.length > 5) && near(a, w, a.length > 6 ? 2 : 1)) m[k] = Math.max(m[k], rare ? 31 : 10); }
     out.push(m);
   }
   return out;
@@ -139,37 +149,39 @@ function portionFor(f, hints) {
   return -1;
 }
 /* "half an avocado" or "2 eggs" means whole ones, not cups. */
-function wholeOne(f, t) { return portions(f).findIndex(p => /^1 /.test(p[0]) && words(p[0].replace(/\(.*/, '')).some(w => w === 'fruit' || w === 'whole' || t.includes(w))); }
+function wholeOne(f, t) { const each = portions(f).findIndex(p => p.each); if (each >= 0) return each; return portions(f).findIndex(p => /^1 /.test(p[0]) && words(p[0].replace(/\(.*/, '')).some(w => w === 'fruit' || w === 'whole' || t.includes(w))); }
 function search(q) {
   const { t, hints, qty } = parse(q); if (!t.length) return [];
   const pick = f => { const i = hints.length ? portionFor(f, hints) : qty ? wholeOne(f, t) : -1; return { f, pi: i < 0 ? f.d || 0 : i, q: qty || 1 }; };
-  const M = matcher(t);                                // may split a run-together word in t
+  const mine = S.lib.map(f => index(f, 1)), M = matcher(t, new Set(mine.flatMap(e => e.w)));                                // may split a run-together word in t
   const named = t.some(w => w === 'starbuck' || w === 'dunkin'), n = t.length;
+  const first = WID.get(t[0]), filler = new Set([...FILLER].map(w => WID.get(w)));
   const used = new Map(); recents(60).forEach((f, i) => used.set(f.n, 60 - i));
   const full = [], part = [];
-  for (const e of [...S.lib.map(f => index(f, 1)), ...DB]) {
+  for (const L of [mine, DB]) for (const e of L) {
     let sc = 0, miss = 0, lost = 0;
     for (let i = 0; i < n; i++) {
       let best = 0, at = 0;
-      for (let k = 0; k < e.w.length; k++) { const v = M[i].get(e.w[k]) || 0; if (v > best) { best = v; at = k; } }
+      for (let k = 0; k < e.w.length; k++) { const v = M[i][e.w[k]]; if (v > best) { best = v; at = k; } }
       if (best) sc += best - Math.min(Math.max(0, at - (e.chain ? 1 : 0)), 5) * 2;
-      else { miss++; lost += 30 + 5 * Math.log((DB.length || 1) / (1 + (VOCAB.get(t[i]) || 0))); if (miss * 2 > n || (i === 0 && n === 1)) break; }
+      else { miss++; lost += 30 + 5 * Math.log((DB.length || 1) / (1 + uses(t[i]))); if (miss * 2 > n || (i === 0 && n === 1)) break; }
     }
     if (miss * 2 > n || (miss && n < 2)) continue;    // at least half the words have to fit
-    let extra = 0; for (const w of e.w) if (!FILLER.has(w)) extra++;
+    let extra = 0; for (const w of e.w) if (!filler.has(w)) extra++;
     sc -= Math.max(0, extra - n) * 3 + lost;
-    if (e.w[0] === t[0]) sc += 14;
-    if (e.heads.includes(t.join(' '))) sc += 26;          // "egg" should find "Egg, whole" before "Egg burrito"
+    if (e.w[0] === first) sc += 14;
+    if (e.heads.includes(t.join(' ')) || e.heads.includes(t.join(''))) sc += 26;          // "egg" should find "Egg, whole" before "Egg burrito"
     if (ODD.test(e.f.n)) sc -= 25;
-    for (const h of hints) if (e.w.includes(h)) sc += 20;  // "peanut butter cup", "short ribs"
+    for (const h of hints) if (e.w.includes(WID.get(h))) sc += 20;  // "peanut butter cup", "short ribs"
     if (hints.length && portionFor(e.f, hints) >= 0) sc += 12;
+    if (e.brand && /\boriginal\b/i.test(e.f.n)) sc += 5;   // the plain one before its novelty flavors
     if (e.own) sc += 60;
-    if (e.chain && !named) sc -= 10;                       // plain foods first unless a shop is named
+    if (e.chain && !named) sc -= e.brand ? 16 : 10;                       // plain foods first unless a shop is named
     if (used.has(e.f.n)) sc += 30 + used.get(e.f.n) / 4;
     (miss ? part : full).push([sc, e]);
   }
   const by = (a, b) => b[0] - a[0] || a[1].f.n.length - b[1].f.n.length;
-  if (named && n === 1) return full.map(x => x[1]).sort((a, b) => a.f.n.localeCompare(b.f.n)).map(e => pick(e.f));   // a shop on its own lists its whole menu
+  if (named && n === 1) return full.map(x => x[1]).filter(e => !e.brand).sort((a, b) => a.f.n.localeCompare(b.f.n)).map(e => pick(e.f));   // a shop on its own lists its whole menu
   const out = full.sort(by).slice(0, 60); if (out.length < 8) out.push(...part.sort(by).slice(0, 15 - out.length));   // near misses fill in when little fits exactly
   return out.map(x => pick(x[1].f));
 }
@@ -302,19 +314,19 @@ function addView(ctx) {
     const list = () => {
       if (q.trim()) {
         shown = search(q);
-        res.innerHTML = (shown.length ? `<ul class="list" style="margin:0">${shown.map((f, i) => foodRow(f, i, 'quick')).join('')}</ul>` : `<p class="empty">${dbState === 'loading' ? 'Loading the food library…' : dbState === 'fail' ? 'The food library did not load. Check your connection and reopen the app.' : 'Nothing in the library matches that.'}</p>`)
-          + `<button class="btn wide" data-do="new">Create “${esc(q.trim())}”</button>`;
+        res.innerHTML = (shown.length ? `<ul class="list" style="margin:0">${shown.map((f, i) => foodRow(f, i, 'quick')).join('')}</ul>` : `<p class="empty">${dbState === 'loading' ? 'Loading the food library…' : dbState === 'fail' ? 'The food library did not load. Check your connection and reopen the app.' : brands ? 'Nothing in the library matches that.' : 'Still loading packaged brands…'}</p>`)
+          + `<button class="btn wide" data-do="new">Create “${esc(q.trim())}”</button><button class="btn wide" data-do="scan">${CAM}Scan its nutrition label</button>`;
       } else {
         const rec = recents(15); shown = [...rec, ...S.lib.filter(f => !rec.some(r => r.n === f.n))].map(one);
         const meals = ctx.meal || !S.meals.length ? '' : `<h3 style="margin-top:12px">Saved meals</h3><ul class="list">${S.meals.map((m, i) => `<li><button class="item" data-i="${i}" data-do="meal">${plateOf(m.items, 'tiny')}<span>${esc(m.name)}<small>${m.items.length} item${m.items.length === 1 ? '' : 's'}</small></span><b>${fmt(sum(m.items)[0])} cal</b></button><button class="ico" data-i="${i}" data-do="meal" aria-label="Add ${esc(m.name)}">${ICON.plus}</button></li>`).join('')}</ul>`;
         const shops = `<div class="chips pics"><button data-do="shop" data-i="0">${art('frappe')}<span>Starbucks<small>Full menu</small></span></button><button data-do="shop" data-i="1">${art('donut')}<span>Dunkin’<small>Full menu</small></span></button></div>`;
-        res.innerHTML = shops + meals + (shown.length ? `<h3 style="margin-top:16px">Recent and your own foods</h3><ul class="list">${shown.map((f, i) => foodRow(f, i, 'quick')).join('')}</ul>` : `<p class="empty">Try “scrambled eggs”, “latte” or “chicken burrito”. Foods you use show up here for next time.</p>`)
+        res.innerHTML = `<button class="btn wide scan" data-do="scan">${CAM}Scan a nutrition label</button>` + shops + meals + (shown.length ? `<h3 style="margin-top:16px">Recent and your own foods</h3><ul class="list">${shown.map((f, i) => foodRow(f, i, 'quick')).join('')}</ul>` : `<p class="empty">Try “scrambled eggs”, “latte” or “chicken burrito”. Foods you use show up here for next time.</p>`)
           + `<button class="btn wide" data-do="new">Create a new food</button>`;
       }
     };
     list();
-    inp.oninput = () => { q = inp.value; list(); };
-    const onFoods = () => { if (inp.isConnected) list(); }; document.addEventListener('foods', onFoods, { once: true });
+    let wait; inp.oninput = () => { q = inp.value; clearTimeout(wait); wait = setTimeout(() => { if (inp.isConnected) list(); }, 90); };
+    const onFoods = () => { if (inp.isConnected) { if (q.trim()) list(); } else document.removeEventListener('foods', onFoods); }; document.addEventListener('foods', onFoods);
     if (!('ontouchstart' in window) || ctx.focus) inp.focus();
     box.onclick = e => {
       const s = e.target.closest('[data-s]'); if (s) { ctx.s = +s.dataset.s; box.querySelectorAll('[data-s]').forEach(b => b.setAttribute('aria-pressed', b === s)); return; }
@@ -323,7 +335,9 @@ function addView(ctx) {
       if (b.dataset.do === 'quick') put(ctx, { ...shown[i] });
       if (b.dataset.do === 'meal') logItems(S.meals[i].items, ctx.s, S.meals[i].name);
       if (b.dataset.do === 'shop') { q = inp.value = ['Starbucks ', 'Dunkin’ '][i]; list(); inp.focus(); }
-      if (b.dataset.do === 'new') push(newFood(q.trim(), null, f => { q = ''; stack.pop(); push(foodView(ctx, { f, pi: 0, q: 1 })); }));
+      const made = f => { q = ''; stack.pop(); push(foodView(ctx, { f, pi: 0, q: 1 })); };
+      if (b.dataset.do === 'new') push(newFood(q.trim(), null, made));
+      if (b.dataset.do === 'scan') { const name = q.trim(); push(scanView(r => { stack.pop(); push(newFood(name, null, made, r)); })); }
     };
   };
 }
@@ -334,10 +348,10 @@ function foodView(ctx, src, edit) {
     const f = it.f, ps = portions(f);
     box.innerHTML = head(f.n) + `<div class="show cloth"><div class="dish">${art(artOf(f.n))}</div></div>
       ${edit && ctx.s !== undefined && ctx.s < 4 ? `<label class="f">Meal<select id="slot">${SLOTS.slice(0, 4).map((s, i) => `<option value="${i}" ${ctx.s === i ? 'selected' : ''}>${s}</option>`).join('')}</select></label>` : ''}
-      <label class="f">Portion<select id="pi">${ps.map((p, i) => `<option value="${i}" ${i === it.pi ? 'selected' : ''}>${esc(p[0])}${f.u || p[1] === 1 || p[0] === 'ounce' ? '' : ` (${fmt(p[1])} g)`}</option>`).join('')}</select></label>
+      <label class="f">Portion<select id="pi">${ps.map((p, i) => `<option value="${i}" ${i === it.pi ? 'selected' : ''}>${esc(p[0])}${f.u || p[1] === 1 || p[0] === 'ounce' ? '' : ` (${p[1] < 10 ? r1(p[1]) : fmt(p[1])} g)`}</option>`).join('')}</select></label>
       <label class="f" for="qn">How many</label>
       <div class="qty"><button class="btn" data-q="-1" aria-label="Less">−</button><input id="qn" inputmode="decimal" value="${r1(it.q)}"><button class="btn" data-q="1" aria-label="More">+</button></div>
-      <div id="tot"></div>${/^(Starbucks|Dunkin)/.test(f.n) && !f.id ? `<p class="mute" style="margin-top:8px">Standard recipe${f.n[0] === 'S' ? ', usually 2% milk' : ''}. A different milk or extra syrup changes it.</p>` : ''}
+      <div id="tot"></div>${/^(Starbucks|Dunkin)/.test(f.n) && f.d !== undefined ? `<p class="mute" style="margin-top:8px">Standard recipe${f.n[0] === 'S' ? ', usually 2% milk' : ''}. A different milk or extra syrup changes it.</p>` : ''}
       <button class="btn main wide" id="go">${edit ? 'Save changes' : ctx.meal ? 'Add to meal' : 'Add to ' + (cur === today() ? 'today' : dayName(cur))}</button>
       ${edit ? `<button class="btn wide" id="rm">Remove</button>` : ''}
       ${!ctx.meal && !edit ? `<button class="btn wide" id="sv">Add to a saved meal</button>` : ''}
@@ -369,20 +383,54 @@ function pickMeal(it) {
     box.onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const i = +b.dataset.i; if (i < 0) { stack.pop(); push(mealView({ id: uid(), name: '', items: [it] }, true)); } else { S.meals[i].items.push(it); save(); pop(); toast(`Added to ${S.meals[i].name}`); } };
   };
 }
-function newFood(name, old, done) {
-  return () => {
-    const g = old && !old.u ? old.p[0][1] : 0, k = old ? old.p[0][1] / 100 : 1, v = i => old ? r1(old.v[i] * k) : '';
-    box.innerHTML = head(old ? 'Edit food' : 'New food') + `<form>
+const CAM = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></svg>';
+/* Photo of a nutrition label in, numbers out. done(reading) gets what scanLabel returns, plus the photo's url. */
+function scanView(done) {
+  let on = 1;
+  const view = () => {
+    box.innerHTML = head('Scan a nutrition label') + `<p class="mute">Lay the package flat in good light and fill the picture with the label.</p>
+      <label class="btn main wide pick">${CAM}Take a photo<input type="file" accept="image/*" capture="environment"></label><label class="btn wide pick">Choose a photo<input type="file" accept="image/*"></label>
+      <div id="shot"></div><p class="err" role="alert"></p><p class="mute">The photo is read on this device. It is not uploaded or saved.</p>`;
+    box.onclick = null;
+    const err = $('.err', box), shot = $('#shot', box), live = () => on && shot.isConnected;
+    box.querySelectorAll('[type=file]').forEach(i => i.onchange = async () => {
+      const file = i.files[0]; i.value = ''; if (!file || view.busy) return; err.textContent = ''; view.busy = 1; let ph;
+      const picks = box.querySelectorAll('.pick'); picks.forEach(p => p.hidden = true);
+      try {
+        ph = await photo(file); if (!live()) return;
+        shot.innerHTML = `<div class="shot"><img src="${ph.url}" alt="Your photo"><i></i></div><div class="scanbar"><i style="width:0"></i></div><p class="mute" role="status">Getting the reader ready</p>`;
+        const bar = $('.scanbar i', shot), st = $('[role=status]', shot);
+        const r = await scanLabel(ph.im, (s, p) => { if (st.textContent !== s) st.textContent = s; bar.style.width = Math.round(p * 100) + '%'; });
+        if (!live()) return;
+        if (r.got < 3) throw Error('label');
+        r.url = ph.url; done(r);
+      } catch (e) {
+        if (ph) URL.revokeObjectURL(ph.url); if (!live()) return;
+        shot.innerHTML = ''; picks.forEach(p => p.hidden = false);
+        err.textContent = e.message === 'label' ? 'I couldn’t find the nutrition numbers in that photo. Try again closer, straight on, and without glare.' : e.message === 'photo' ? 'That picture couldn’t be opened. Try a different one.' : 'The label reader didn’t load. Check your connection and try again.';
+      } finally { view.busy = 0; }
+    });
+  };
+  return view;
+}
+function newFood(name, old, done, read) {
+  let draft = null;                                   // what was typed, kept while the scanner is open
+  return function form() {
+    const g = read ? read.grams : old && !old.u ? old.p[0][1] : 0, k = old ? old.p[0][1] / 100 : 1, v = i => read ? read.v[i] ?? '' : old ? r1(old.v[i] * k) : '';
+    const rescan = () => { draft = Object.fromEntries(new FormData($('form', box))); push(scanView(r => { read = r; draft = { n: draft.n }; pop(); })); };
+    box.innerHTML = head(old ? 'Edit food' : 'New food') + (read ? `<div class="shot"><img src="${read.url}" alt="The label you photographed"></div><p class="check"><b>${read.v.some(x => x === null) ? 'Some numbers couldn’t be read.' : read.agree ? 'Filled in from your photo.' : 'These numbers don’t quite add up.'}</b> Please check them against the label.</p>` : '') + `<button class="btn wide scan" type="button" id="sc">${CAM}${read ? 'Scan again' : 'Fill in from a photo of the label'}</button><form>
       <label class="f">Name<input name="n" required maxlength="80" value="${esc(old ? old.n : name)}"></label>
-      <div class="g2"><label class="f">One serving is<input name="l" placeholder="1 bar" maxlength="40" value="${esc(old ? old.p[0][0] : '')}"></label>
+      <div class="g2"><label class="f">One serving is<input name="l" placeholder="1 bar" maxlength="40" value="${esc(read && read.serving || (old ? old.p[0][0] : ''))}"></label>
       <label class="f">Grams <small>(if known)</small><input name="g" inputmode="decimal" value="${g || ''}"></label></div>
       <label class="f">Calories per serving<input name="v0" inputmode="decimal" required value="${v(0)}"></label>
       <div class="g3"><label class="f">Protein g<input name="v1" inputmode="decimal" value="${v(1)}"></label><label class="f">Carbs g<input name="v2" inputmode="decimal" value="${v(2)}"></label><label class="f">Fat g<input name="v3" inputmode="decimal" value="${v(3)}"></label>
       <label class="f">Fiber g<input name="v4" inputmode="decimal" value="${v(4)}"></label><label class="f">Sugar g<input name="v5" inputmode="decimal" value="${v(5)}"></label><label class="f">Sodium mg<input name="v6" inputmode="decimal" value="${v(6)}"></label></div>
       <p class="err" role="alert"></p><button class="btn main wide">Save to my foods</button></form>
       ${old ? '<button class="btn wide" id="rm">Remove from my foods</button>' : ''}`;
-    if (!old) $(name ? '[name=l]' : '[name=n]', box).focus();
-    box.onclick = e => { if (e.target.id === 'rm') { S.lib = S.lib.filter(x => x.id !== old.id); save(); dlg.close(); toast(`Removed ${old.n}`, () => S.lib.push(old)); } };
+    if (draft) for (const x in draft) $(`[name=${x}]`, box).value = draft[x];
+    if (read) for (let i = 0; i < 7; i++) if (read.v[i] === null) $(`[name=v${i}]`, box).classList.add('miss');
+    if (!old && !read) $(name ? '[name=l]' : '[name=n]', box).focus();
+    box.onclick = e => { if (e.target.closest('#sc')) return rescan(); if (e.target.id === 'rm') { S.lib = S.lib.filter(x => x.id !== old.id); save(); dlg.close(); toast(`Removed ${old.n}`, () => S.lib.push(old)); } };
     $('form', box).onsubmit = e => {
       e.preventDefault(); const d = new FormData(e.target), g = num(d.get('g')), per = g || 100, n = d.get('n').trim();
       if (!n) return $('.err', box).textContent = 'Give the food a name.';

@@ -180,3 +180,19 @@ dialog .toast{bottom:20px}
 footer{margin-top:22px;text-align:center}footer a{color:var(--mute);font-size:13px}
 /* some phones leave a gap under a fixed bar while their toolbar slides away */
 .tabs::after{content:"";position:absolute;top:100%;left:0;right:0;height:140px;background:var(--card)}
+
+/* label scanner */
+.scan, .pick { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.pick[hidden] { display: none; }
+.pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.pick:focus-within { outline: 3px solid var(--focus, currentColor); outline-offset: 2px; }
+.shot { position: relative; margin-top: 12px; border-radius: 16px; overflow: hidden; background: #0002; display: grid; place-items: center; }
+.shot img { display: block; max-width: 100%; max-height: 38vh; }
+.shot i { position: absolute; left: 0; right: 0; top: 0; height: 18%; background: linear-gradient(#fff0, #ffffffa6); border-bottom: 2px solid #fff; animation: sweep 1.8s ease-in-out infinite alternate; }
+@keyframes sweep { to { top: 82%; } }
+@media (prefers-reduced-motion: reduce) { .shot i { display: none; } }
+.check { margin-top: 10px; }
+input.miss { box-shadow: 0 0 0 2px #e8890c; }
+.scanbar { height: 8px; margin-top: 12px; border-radius: 9px; background: var(--well); overflow: hidden; }
+.scanbar i { display: block; height: 100%; border-radius: 9px; background: var(--cobalt); transition: width .25s; }
+#shot + .err + .mute, #shot [role=status] { margin-top: 10px; }
