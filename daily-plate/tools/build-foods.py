@@ -27,7 +27,8 @@ for d in sys.argv[2:]:
         if not t:
             a = float(r['amount'] or 1); u = units.get(r['measure_unit_id'], '')
             t = ' '.join(x for x in ('%g' % a, '' if u in ('undetermined', '') else u, r['modifier'].strip()) if x)
-        if re.search(r'not specified|guideline', t, re.I): t = '1 typical serving'
+        if re.search(r'guideline', t, re.I): continue   # a splash or topping amount, not a serving
+        if re.search(r'not specified', t, re.I): t = '1 typical serving'
         ports[r['fdc_id']].append((int(r['seq_num'] or 99), t[:60], g))
     for r in rows(d, 'food.csv'):
         n, v = clean(r['description']), vals.get(r['fdc_id'])

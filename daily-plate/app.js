@@ -63,45 +63,128 @@ const nowSlot = () => { const h = new Date().getHours() + new Date().getMinutes(
 
 /* ---------- food search ---------- */
 const stem = w => w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.length > 4 && /(ch|sh|x|ss|to)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w;
-const words = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').split(/[^a-z0-9%]+/).filter(Boolean).map(stem);
+const words = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').replace(/\b(oat|almond|coconut|soy|cashew|rice)milk/g, '$1 milk').replace(/\b(non|low)[- ]fat\b/g, '$1fat').split(/[^a-z0-9%]+/).filter(Boolean).map(stem);
 const index = (f, own) => ({ f, own, w: words(f.n), heads: f.n.split(',').slice(0, 2).map(x => words(x).join(' ')) });
 const ODD = /unheated|unprepared|frozen mixture|dried|powder|dehydrated|creamed|mechanically|uncooked|dry mix/i;
 const get = u => fetch(u).then(r => { if (!r.ok) throw r.status; return r.json(); });
 Promise.all([get('foods.json'), get('chains.json').catch(() => ({ foods: [] }))]).then(([j, c]) => {
   DB = j.foods.map(([n, v, p]) => index({ n, v, p }));
-  for (const [n, d, sizes] of c.foods) { const p = sizes.map(([l, v]) => [l, 100, [...v, 0]]), e = index({ n, v: p[d][2], p, u: 1, d }); e.chain = 1; DB.push(e); } dbState = 'ok'; document.dispatchEvent(new Event('foods'));
+  repair();
+  for (const [n, d, sizes] of c.foods) { const p = sizes.map(([l, v]) => [l, 100, [...v, 0]]), e = index({ n, v: p[d][2], p, u: 1, d }); e.chain = 1; DB.push(e); } dbState = 'ok'; VOCAB = new Map(); for (const e of DB) for (const w of new Set(e.w)) VOCAB.set(w, (VOCAB.get(w) || 0) + 1); document.dispatchEvent(new Event('foods'));
 }).catch(() => { dbState = 'fail'; document.dispatchEvent(new Event('foods')); });
+/* ---- search: reads a phrase the way people type it, e.g. "medium iced latte oat milk", "2 eggs", "cup of rice" ---- */
+let VOCAB = new Map();                                // every word used in food names, with how many foods use it
 const FILLER = new Set('nf ns raw fresh as to and or with without from the made type all regular plain cooked whole boiled baked grilled fish'.split(' '));
-function search(q) {
-  q = q.toLowerCase().replace(/\bsbux\b/, 'starbucks').replace(/\bdunkin\W{0,2}s?\s*do(ugh)?nuts?\b/, 'dunkin').replace(/\b(frapp?e?s?)\b/, 'frappuccino');
-  const t = words(q); if (!t.length) return [];
-  const named = /starbuck|dunkin/.test(t.join(' '));
-  const used = new Map(); recents(60).forEach((f, i) => used.set(f.n, 60 - i));
-  const out = [];
-  for (const e of [...S.lib.map(f => index(f, 1)), ...DB]) {
-    let sc = 0, ok = true;
-    for (const a of t) {
-      let best = -1, exact = 0;
-      for (let i = 0; i < e.w.length; i++) {
-        if (e.w[i] === a) { best = i; exact = 1; break; }
-        if (best < 0 && e.w[i].startsWith(a)) best = i;
-      }
-      if (best < 0) { ok = false; break; }
-      sc += (exact ? 30 : 12) - Math.min(best, 8) * 3;
+const NOISE = new Set('a an the of with and some my in on from for i had one w plus'.split(' '));
+/* A size asked for by one shop's name also finds the other shop's. */
+const SIZES = { small: ['small', 'tall'], medium: ['medium', 'grande'], large: ['large', 'venti'], grande: ['grande', 'medium'], venti: ['venti', 'large'], tall: ['tall', 'small'], short: ['short'], trenta: ['trenta', 'extra large', 'large'], xl: ['extra large', 'large'], kid: ['kid', 'small'] };
+const UNITS = { cup: 'cup', slice: 'slice', piece: 'piece', tbsp: 'tablespoon', tablespoon: 'tablespoon', tsp: 'teaspoon', teaspoon: 'teaspoon', bowl: 'bowl', can: 'can', bottle: 'bottle', glass: 'glass', serving: 'serving', gram: 'gram', g: 'gram', ounce: 'ounce', oz: 'ounce' };
+const COUNT = { half: .5, two: 2, three: 3, four: 4, five: 5, six: 6 };
+/* Whole phrases first, then single words that mean the same thing. */
+const PHRASES = [[/\bsbux\b|\bstar ?bucks?\b/g, 'starbucks'], [/\bdunkin\W{0,2}s?\s*do(ugh)?nuts?\b|\bdunkins\b|\bdunkin['’]?(?=\s|$)|\bdunkin donuts\b/g, 'dunkin'], [/\bfrapp?e?s?\b/g, 'frappuccino'], [/\boj\b/g, 'orange juice'], [/\bpb ?(&|and|n) ?j\b/g, 'peanut butter jelly sandwich'], [/\bpb\b/g, 'peanut butter'],
+  [/\bdiet (coke|pepsi|cola|soda)\b/g, 'soft drink cola diet'], [/^\s*(coke|pepsi|soda|cola)\s*$/g, 'soft drink cola'], [/\bshort ribs?\b/g, 'shortribs'], [/\bmac (&|and|n) cheese\b/g, 'macaroni cheese'], [/\b(extra large|x-?large)\b/g, 'xl'], [/\bfl\.? ?oz\b/g, 'oz'], [/\b(\d+(?:\.\d+)?) ?(g|oz)\b/g, '$1 $2'], [/\bzero sugar\b|\bno sugar\b/g, 'sugar free'], [/\bfat[- ]free\b|\bskimmed\b/g, 'nonfat']];
+const SAME = { nonfat: ['skim', 'fat'], skim: ['nonfat'], decaf: ['decaffeinated'], veggie: ['vegetable'], mayo: ['mayonnaise'], bbq: ['barbecue'], coke: ['cola'], soda: ['cola', 'soft'], burger: ['hamburger', 'cheeseburger'], doughnut: ['donut'], donut: ['doughnut'], fry: ['fries', 'french'], fries: ['fry'], parm: ['parmesan'], mozz: ['mozzarella'], choc: ['chocolate'], strawb: ['strawberry'], yoghurt: ['yogurt'], shake: ['milkshake'], zucchini: ['squash'], garbanzo: ['chickpea'], chickpea: ['garbanzo'], cilantro: ['coriander'], sub: ['submarine'], cocoa: ['chocolate'], ice: ['iced'], iced: ['cold'], cold: ['iced'], jam: ['jelly'], jelly: ['jam'], prawn: ['shrimp'], oatmeal: ['oat'] };
+function near(a, b, max) {                            // edit distance, counting a swapped pair as one slip
+  if (Math.abs(a.length - b.length) > max) return false;
+  let p2 = [], p = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const c = [i]; let low = i;
+    for (let j = 1; j <= b.length; j++) {
+      c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) c[j] = Math.min(c[j], p2[j - 2] + 1);
+      low = Math.min(low, c[j]);
     }
-    if (!ok) continue;
+    if (low > max) return false; p2 = p; p = c;
+  }
+  return p[b.length] <= max;
+}
+function parse(q) {
+  q = q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); for (const [a, b] of PHRASES) q = q.replace(a, b);
+  let qty = 0; const m = q.match(/^\s*(\d*\.?\d+|half|two|three|four|five|six)\s+(?!and\b|&|%)(?=\S)/);
+  if (m) { const n = COUNT[m[1]] || +m[1], unit = UNITS[stem((q.slice(m[0].length).match(/^[a-z]+/) || [''])[0])]; if (n > 0 && (n <= 12 || unit === 'gram' || unit === 'ounce') && n <= 2000) { qty = n; q = q.slice(m[0].length); } }
+  let t = words(q), hints = [];
+  const real = t.filter(w => !NOISE.has(w)); if (real.length) t = real;
+  const food = t.filter(w => !SIZES[w] && !UNITS[w]);
+  if (food.length) { hints = t.filter(w => SIZES[w] || UNITS[w]); t = food; }
+  return { t: [...new Set(t)], hints, qty };
+}
+/* For each typed word, which food-name words count as a match, and how strongly. */
+function matcher(t) {
+  const all = new Set(VOCAB.keys()); S.lib.forEach(f => words(f.n).forEach(w => all.add(w)));
+  const out = [];
+  for (let i = 0; i < t.length; i++) {
+    let a = t[i]; const m = new Map(), put = (w, n) => { if (all.has(w) && n > (m.get(w) || 0)) m.set(w, n); };
+    if (!all.has(a) && a.length > 5) {                // "icedlatte" typed as one word
+      for (let k = 3; k <= a.length - 3; k++) { const x = stem(a.slice(0, k)), y = stem(a.slice(k)); if ((VOCAB.get(x) || 0) > 3 && (VOCAB.get(y) || 0) > 3) { t.splice(i, 1, x, y); a = x; break; } }
+    }
+    put(a, 30); (SAME[a] || []).forEach(w => put(w, 24));
+    if (i + 1 < t.length) put(stem(a + t[i + 1]), 28); if (i) put(stem(t[i - 1] + a), 28);   // "cheese burger" is cheeseburger
+    if (a.length > 1) for (const w of all) if (w.startsWith(a)) put(w, 12);
+    if (!m.size && a.length > 3) for (const w of all) if (w.length > 3 && (w[0] === a[0] || a.length > 5) && near(a, w, a.length > 6 ? 2 : 1)) put(w, 10);
+    out.push(m);
+  }
+  return out;
+}
+/* The portion that fits "medium", "cup", "oz" and so on, or -1. */
+function portionFor(f, hints) {
+  const ps = portions(f);
+  for (const h of hints) {
+    if (UNITS[h] === 'gram' || UNITS[h] === 'ounce') { const i = f.u ? -1 : ps.findIndex(p => p[0] === UNITS[h]); if (i >= 0) return i; continue; }
+    for (const want of SIZES[h] || [h, UNITS[h]]) {
+      let best = -1, len = 99;
+      ps.forEach((p, i) => { const l = p[0].toLowerCase().replace(/\s*\(.*/, ''), w = words(l); if (!/^([2-9]|\d\d)/.test(l) && !(want !== 'extra large' && w.includes('extra')) && want.split(' ').every(x => w.includes(x)) && w.length < len) { best = i; len = w.length; } });
+      if (best >= 0) return best;
+    }
+  }
+  return -1;
+}
+/* "half an avocado" or "2 eggs" means whole ones, not cups. */
+function wholeOne(f, t) { return portions(f).findIndex(p => /^1 /.test(p[0]) && words(p[0].replace(/\(.*/, '')).some(w => w === 'fruit' || w === 'whole' || t.includes(w))); }
+function search(q) {
+  const { t, hints, qty } = parse(q); if (!t.length) return [];
+  const pick = f => { const i = hints.length ? portionFor(f, hints) : qty ? wholeOne(f, t) : -1; return { f, pi: i < 0 ? f.d || 0 : i, q: qty || 1 }; };
+  const M = matcher(t);                                // may split a run-together word in t
+  const named = t.some(w => w === 'starbuck' || w === 'dunkin'), n = t.length;
+  const used = new Map(); recents(60).forEach((f, i) => used.set(f.n, 60 - i));
+  const full = [], part = [];
+  for (const e of [...S.lib.map(f => index(f, 1)), ...DB]) {
+    let sc = 0, miss = 0, lost = 0;
+    for (let i = 0; i < n; i++) {
+      let best = 0, at = 0;
+      for (let k = 0; k < e.w.length; k++) { const v = M[i].get(e.w[k]) || 0; if (v > best) { best = v; at = k; } }
+      if (best) sc += best - Math.min(Math.max(0, at - (e.chain ? 1 : 0)), 5) * 2;
+      else { miss++; lost += 30 + 5 * Math.log((DB.length || 1) / (1 + (VOCAB.get(t[i]) || 0))); if (miss * 2 > n || (i === 0 && n === 1)) break; }
+    }
+    if (miss * 2 > n || (miss && n < 2)) continue;    // at least half the words have to fit
     let extra = 0; for (const w of e.w) if (!FILLER.has(w)) extra++;
-    sc -= Math.max(0, extra - t.length) * 3;
+    sc -= Math.max(0, extra - n) * 3 + lost;
     if (e.w[0] === t[0]) sc += 14;
-    if (e.heads.includes(t.join(' '))) sc += 12;          // "egg" should find "Egg, whole" before "Egg burrito"
+    if (e.heads.includes(t.join(' '))) sc += 26;          // "egg" should find "Egg, whole" before "Egg burrito"
     if (ODD.test(e.f.n)) sc -= 25;
+    for (const h of hints) if (e.w.includes(h)) sc += 20;  // "peanut butter cup", "short ribs"
+    if (hints.length && portionFor(e.f, hints) >= 0) sc += 12;
     if (e.own) sc += 60;
     if (e.chain && !named) sc -= 10;                       // plain foods first unless a shop is named
     if (used.has(e.f.n)) sc += 30 + used.get(e.f.n) / 4;
-    out.push([sc, e]);
+    (miss ? part : full).push([sc, e]);
   }
-  if (named && t.length === 1) return out.map(x => x[1]).sort((a, b) => a.f.n.localeCompare(b.f.n));   // a shop on its own lists its whole menu
-  return out.sort((a, b) => b[0] - a[0] || a[1].f.n.length - b[1].f.n.length).slice(0, 60).map(x => x[1]);
+  const by = (a, b) => b[0] - a[0] || a[1].f.n.length - b[1].f.n.length;
+  if (named && n === 1) return full.map(x => x[1]).sort((a, b) => a.f.n.localeCompare(b.f.n)).map(e => pick(e.f));   // a shop on its own lists its whole menu
+  const out = full.sort(by).slice(0, 60); if (out.length < 8) out.push(...part.sort(by).slice(0, 15 - out.length));   // near misses fill in when little fits exactly
+  return out.map(x => pick(x[1].f));
+}
+/* An early food list called a splash of milk "1 typical serving". Swap in the corrected portions wherever that was saved. */
+function repair() {
+  const by = new Map(DB.map(e => [e.f.n, e.f])); let n = 0;
+  const fix = it => {
+    if (it.f.id || it.f.u) return; const i = it.f.p.findIndex(p => p[0] === '1 typical serving'), now = i < 0 ? 0 : by.get(it.f.n);
+    if (!now || now.p.some(p => p[0] === '1 typical serving' && p[1] === it.f.p[i][1])) return;
+    const mine = portions(it.f)[it.pi] || it.f.p[0], next = i === it.pi ? now.p.findIndex(p => p[1] === mine[1] && p[1] > 0) : portions(now).findIndex(p => p[0] === mine[0]);
+    if (i !== it.pi && next < 0) return;
+    it.f = now; it.pi = Math.max(0, next); n++;
+  };
+  Object.values(S.days).forEach(d => d.food.forEach(fix)); S.meals.forEach(m => m.items.forEach(fix));
+  if (n) { save(); if (!dlg.open) render(); }
 }
 function recents(max) {
   const m = new Map();
@@ -208,7 +291,7 @@ function put(ctx, it) {
   else logItems([it], ctx.s, it.f.n);
 }
 const kcalOf = it => fmt(nut(it)[0]);
-const foodRow = (f, i, act) => { const it = one(f); return `<li><button class="item" data-i="${i}" data-do="open">${art(artOf(f.n))}<span>${esc(f.n)}<small>${esc(qtyText(it))}</small></span><b>${kcalOf(it)} cal</b></button><button class="ico" data-i="${i}" data-do="${act}" aria-label="Quick add ${esc(f.n)}">${ICON.plus}</button></li>`; };
+const foodRow = (it, i, act) => { const f = it.f; return `<li><button class="item" data-i="${i}" data-do="open">${art(artOf(f.n))}<span>${esc(f.n)}<small>${esc(qtyText(it))}</small></span><b>${kcalOf(it)} cal</b></button><button class="ico" data-i="${i}" data-do="${act}" aria-label="Quick add ${esc(f.n)}">${ICON.plus}</button></li>`; };
 
 function addView(ctx) {
   let q = '', shown = [];
@@ -218,11 +301,11 @@ function addView(ctx) {
     const res = $('#res', box), inp = $('#q', box);
     const list = () => {
       if (q.trim()) {
-        shown = search(q).map(e => e.f);
+        shown = search(q);
         res.innerHTML = (shown.length ? `<ul class="list" style="margin:0">${shown.map((f, i) => foodRow(f, i, 'quick')).join('')}</ul>` : `<p class="empty">${dbState === 'loading' ? 'Loading the food library…' : dbState === 'fail' ? 'The food library did not load. Check your connection and reopen the app.' : 'Nothing in the library matches that.'}</p>`)
           + `<button class="btn wide" data-do="new">Create “${esc(q.trim())}”</button>`;
       } else {
-        const rec = recents(15); shown = [...rec, ...S.lib.filter(f => !rec.some(r => r.n === f.n))];
+        const rec = recents(15); shown = [...rec, ...S.lib.filter(f => !rec.some(r => r.n === f.n))].map(one);
         const meals = ctx.meal || !S.meals.length ? '' : `<h3 style="margin-top:12px">Saved meals</h3><ul class="list">${S.meals.map((m, i) => `<li><button class="item" data-i="${i}" data-do="meal">${plateOf(m.items, 'tiny')}<span>${esc(m.name)}<small>${m.items.length} item${m.items.length === 1 ? '' : 's'}</small></span><b>${fmt(sum(m.items)[0])} cal</b></button><button class="ico" data-i="${i}" data-do="meal" aria-label="Add ${esc(m.name)}">${ICON.plus}</button></li>`).join('')}</ul>`;
         const shops = `<div class="chips pics"><button data-do="shop" data-i="0">${art('frappe')}<span>Starbucks<small>Full menu</small></span></button><button data-do="shop" data-i="1">${art('donut')}<span>Dunkin’<small>Full menu</small></span></button></div>`;
         res.innerHTML = shops + meals + (shown.length ? `<h3 style="margin-top:16px">Recent and your own foods</h3><ul class="list">${shown.map((f, i) => foodRow(f, i, 'quick')).join('')}</ul>` : `<p class="empty">Try “scrambled eggs”, “latte” or “chicken burrito”. Foods you use show up here for next time.</p>`)
@@ -236,8 +319,8 @@ function addView(ctx) {
     box.onclick = e => {
       const s = e.target.closest('[data-s]'); if (s) { ctx.s = +s.dataset.s; box.querySelectorAll('[data-s]').forEach(b => b.setAttribute('aria-pressed', b === s)); return; }
       const b = e.target.closest('[data-do]'); if (!b) return; const i = +b.dataset.i;
-      if (b.dataset.do === 'open') push(foodView(ctx, one(shown[i])));
-      if (b.dataset.do === 'quick') put(ctx, one(shown[i]));
+      if (b.dataset.do === 'open') push(foodView(ctx, shown[i]));
+      if (b.dataset.do === 'quick') put(ctx, { ...shown[i] });
       if (b.dataset.do === 'meal') logItems(S.meals[i].items, ctx.s, S.meals[i].name);
       if (b.dataset.do === 'shop') { q = inp.value = ['Starbucks ', 'Dunkin’ '][i]; list(); inp.focus(); }
       if (b.dataset.do === 'new') push(newFood(q.trim(), null, f => { q = ''; stack.pop(); push(foodView(ctx, { f, pi: 0, q: 1 })); }));
