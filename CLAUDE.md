@@ -36,10 +36,12 @@ turned on appears under https://stilotto.github.io/<repo>/.
   Spelunker on the title screen and the hangar footer; Survivors on the
   title screen; Army Men on the title screen; Harsh on the title screen; Shield Operator on the title and
   game-over screens; The Hundred on the title screen and the camp footer;
-  MMO Healer on the title screen; The Hiking Staff on the title screen.
+  MMO Healer on the title screen; The Hiking Staff on the title screen;
+  Daily Plate at the bottom of the Goals tab.
 
 ## Projects listed
 
+- Daily Plate: /daily-plate/ (lives in this repo; calorie tracker, not a game. index.html + app.js + style.css, no build step. foods.json is generated from USDA downloads by tools/build-foods.py. User data is localStorage only, so keep `daily-plate.v1` readable when changing the data shape. `?name=X` prefills the welcome name; keep personal names out of the public files)
 - The Hiking Staff: /hiking-spree/ (lives in this repo as hiking-spree/index.html, single file, no build step)
 - MMO Healer: /mmo-healer/ (repo stilotto/mmo-healer, multi-file ES modules, no build step)
 - The Hundred: /arena/ (repo stilotto/arena, index.html + engine.js + ui.js, no build step)
