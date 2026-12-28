@@ -1,7 +1,7 @@
 'use strict';
 /* Daily Plate. No build step. All data lives in localStorage on this device.
    Food record f = {n:name, v:[kcal,protein,carbs,fat,fiber,sugar,sodium mg,alcohol g] per 100 g,
-   p:[[portion label, grams]], u:1 when "grams" is only a stand-in for one serving, id: own food}.
+   p:[[portion label, grams, own nutrition?]], d:usual portion index, u:1 when "grams" is only a stand-in for one serving, id: own food}.
    Logged item = {id, s:slot, f, pi:portion index, q:quantity}. */
 const KEY = 'daily-plate.v1', SLOTS = ['Breakfast', 'Lunch', 'Dinner', 'Snacks', 'Drinks'];
 const $ = (s, r = document) => r.querySelector(s);
@@ -41,9 +41,11 @@ const day = k => S.days[k] || (S.days[k] = { food: [], ex: [], won: {} });
 /* ---------- maths ---------- */
 const portions = f => f.u ? f.p : [...f.p, ['gram', 1], ['ounce', 28.35]];
 const grams = it => (portions(it.f)[it.pi] || portions(it.f)[0])[1] * it.q;
-const nut = it => { const g = grams(it) / 100; return it.f.v.map(x => x * g); };
+/* Coffee-shop sizes carry their own numbers, since a Venti isn't just a bigger Tall. */
+const nut = it => { const p = portions(it.f)[it.pi] || portions(it.f)[0], g = p[1] * it.q / 100; return (p[2] || it.f.v).map(x => x * g); };
+const one = f => ({ f, pi: f.d || 0, q: 1 });
 const sum = items => items.reduce((a, it) => { nut(it).forEach((x, i) => a[i] += x); return a; }, [0, 0, 0, 0, 0, 0, 0, 0]);
-const qtyText = it => { const l = (portions(it.f)[it.pi] || portions(it.f)[0])[0]; return it.q === 1 && /^\d/.test(l) ? l : `${r1(it.q)} × ${l.replace(/^1 /, '')}`; };
+const qtyText = it => { const l = (portions(it.f)[it.pi] || portions(it.f)[0])[0]; return it.q === 1 && (it.f.u || /^\d/.test(l)) ? l : `${r1(it.q)} × ${l.replace(/^1 /, '')}`; };
 function stat(k) {
   const d = peek(k), n = sum(d.food), burn = d.ex.reduce((a, e) => a + e.k, 0), mins = d.ex.reduce((a, e) => a + e.m, 0);
   const goal = (k === today() ? 0 : d.g) || S.goals.kcal, budget = goal + (S.exBack ? burn : 0);
@@ -64,12 +66,16 @@ const stem = w => w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.l
 const words = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').split(/[^a-z0-9%]+/).filter(Boolean).map(stem);
 const index = (f, own) => ({ f, own, w: words(f.n), heads: f.n.split(',').slice(0, 2).map(x => words(x).join(' ')) });
 const ODD = /unheated|unprepared|frozen mixture|dried|powder|dehydrated|creamed|mechanically|uncooked|dry mix/i;
-fetch('foods.json').then(r => { if (!r.ok) throw r.status; return r.json(); }).then(j => {
-  DB = j.foods.map(([n, v, p]) => index({ n, v, p })); dbState = 'ok'; document.dispatchEvent(new Event('foods'));
+const get = u => fetch(u).then(r => { if (!r.ok) throw r.status; return r.json(); });
+Promise.all([get('foods.json'), get('chains.json').catch(() => ({ foods: [] }))]).then(([j, c]) => {
+  DB = j.foods.map(([n, v, p]) => index({ n, v, p }));
+  for (const [n, d, sizes] of c.foods) { const p = sizes.map(([l, v]) => [l, 100, [...v, 0]]), e = index({ n, v: p[d][2], p, u: 1, d }); e.chain = 1; DB.push(e); } dbState = 'ok'; document.dispatchEvent(new Event('foods'));
 }).catch(() => { dbState = 'fail'; document.dispatchEvent(new Event('foods')); });
 const FILLER = new Set('nf ns raw fresh as to and or with without from the made type all regular plain cooked whole boiled baked grilled fish'.split(' '));
 function search(q) {
+  q = q.toLowerCase().replace(/\bsbux\b/, 'starbucks').replace(/\bdunkin\W{0,2}s?\s*do(ugh)?nuts?\b/, 'dunkin').replace(/\b(frapp?e?s?)\b/, 'frappuccino');
   const t = words(q); if (!t.length) return [];
+  const named = /starbuck|dunkin/.test(t.join(' '));
   const used = new Map(); recents(60).forEach((f, i) => used.set(f.n, 60 - i));
   const out = [];
   for (const e of [...S.lib.map(f => index(f, 1)), ...DB]) {
@@ -90,15 +96,17 @@ function search(q) {
     if (e.heads.includes(t.join(' '))) sc += 12;          // "egg" should find "Egg, whole" before "Egg burrito"
     if (ODD.test(e.f.n)) sc -= 25;
     if (e.own) sc += 60;
+    if (e.chain && !named) sc -= 10;                       // plain foods first unless a shop is named
     if (used.has(e.f.n)) sc += 30 + used.get(e.f.n) / 4;
     out.push([sc, e]);
   }
-  return out.sort((a, b) => b[0] - a[0] || a[1].f.n.length - b[1].f.n.length).slice(0, 50).map(x => x[1]);
+  if (named && t.length === 1) return out.map(x => x[1]).sort((a, b) => a.f.n.localeCompare(b.f.n));   // a shop on its own lists its whole menu
+  return out.sort((a, b) => b[0] - a[0] || a[1].f.n.length - b[1].f.n.length).slice(0, 60).map(x => x[1]);
 }
 function recents(max) {
   const m = new Map();
   for (const k of Object.keys(S.days).sort().reverse()) {
-    for (const it of [...S.days[k].food].reverse()) if (it.s !== 4 && !m.has(it.f.n)) m.set(it.f.n, it.f);
+    for (const it of [...S.days[k].food].reverse()) if (!it.f.v[7] && !m.has(it.f.n)) m.set(it.f.n, it.f);
     if (m.size >= max) break;
   }
   return [...m.values()].slice(0, max);
@@ -200,7 +208,7 @@ function put(ctx, it) {
   else logItems([it], ctx.s, it.f.n);
 }
 const kcalOf = it => fmt(nut(it)[0]);
-const foodRow = (f, i, act) => { const it = { f, pi: 0, q: 1 }; return `<li><button class="item" data-i="${i}" data-do="open">${art(artOf(f.n))}<span>${esc(f.n)}<small>${esc(qtyText(it))}</small></span><b>${kcalOf(it)} cal</b></button><button class="ico" data-i="${i}" data-do="${act}" aria-label="Quick add ${esc(f.n)}">${ICON.plus}</button></li>`; };
+const foodRow = (f, i, act) => { const it = one(f); return `<li><button class="item" data-i="${i}" data-do="open">${art(artOf(f.n))}<span>${esc(f.n)}<small>${esc(qtyText(it))}</small></span><b>${kcalOf(it)} cal</b></button><button class="ico" data-i="${i}" data-do="${act}" aria-label="Quick add ${esc(f.n)}">${ICON.plus}</button></li>`; };
 
 function addView(ctx) {
   let q = '', shown = [];
@@ -216,7 +224,8 @@ function addView(ctx) {
       } else {
         const rec = recents(15); shown = [...rec, ...S.lib.filter(f => !rec.some(r => r.n === f.n))];
         const meals = ctx.meal || !S.meals.length ? '' : `<h3 style="margin-top:12px">Saved meals</h3><ul class="list">${S.meals.map((m, i) => `<li><button class="item" data-i="${i}" data-do="meal">${plateOf(m.items, 'tiny')}<span>${esc(m.name)}<small>${m.items.length} item${m.items.length === 1 ? '' : 's'}</small></span><b>${fmt(sum(m.items)[0])} cal</b></button><button class="ico" data-i="${i}" data-do="meal" aria-label="Add ${esc(m.name)}">${ICON.plus}</button></li>`).join('')}</ul>`;
-        res.innerHTML = meals + (shown.length ? `<h3 style="margin-top:16px">Recent and your own foods</h3><ul class="list">${shown.map((f, i) => foodRow(f, i, 'quick')).join('')}</ul>` : `<p class="empty">Try “scrambled eggs”, “latte” or “chicken burrito”. Foods you use show up here for next time.</p>`)
+        const shops = `<div class="chips pics"><button data-do="shop" data-i="0">${art('frappe')}<span>Starbucks<small>Full menu</small></span></button><button data-do="shop" data-i="1">${art('donut')}<span>Dunkin’<small>Full menu</small></span></button></div>`;
+        res.innerHTML = shops + meals + (shown.length ? `<h3 style="margin-top:16px">Recent and your own foods</h3><ul class="list">${shown.map((f, i) => foodRow(f, i, 'quick')).join('')}</ul>` : `<p class="empty">Try “scrambled eggs”, “latte” or “chicken burrito”. Foods you use show up here for next time.</p>`)
           + `<button class="btn wide" data-do="new">Create a new food</button>`;
       }
     };
@@ -227,9 +236,10 @@ function addView(ctx) {
     box.onclick = e => {
       const s = e.target.closest('[data-s]'); if (s) { ctx.s = +s.dataset.s; box.querySelectorAll('[data-s]').forEach(b => b.setAttribute('aria-pressed', b === s)); return; }
       const b = e.target.closest('[data-do]'); if (!b) return; const i = +b.dataset.i;
-      if (b.dataset.do === 'open') push(foodView(ctx, { f: shown[i], pi: 0, q: 1 }));
-      if (b.dataset.do === 'quick') put(ctx, { f: shown[i], pi: 0, q: 1 });
+      if (b.dataset.do === 'open') push(foodView(ctx, one(shown[i])));
+      if (b.dataset.do === 'quick') put(ctx, one(shown[i]));
       if (b.dataset.do === 'meal') logItems(S.meals[i].items, ctx.s, S.meals[i].name);
+      if (b.dataset.do === 'shop') { q = inp.value = ['Starbucks ', 'Dunkin’ '][i]; list(); inp.focus(); }
       if (b.dataset.do === 'new') push(newFood(q.trim(), null, f => { q = ''; stack.pop(); push(foodView(ctx, { f, pi: 0, q: 1 })); }));
     };
   };
@@ -244,7 +254,7 @@ function foodView(ctx, src, edit) {
       <label class="f">Portion<select id="pi">${ps.map((p, i) => `<option value="${i}" ${i === it.pi ? 'selected' : ''}>${esc(p[0])}${f.u || p[1] === 1 || p[0] === 'ounce' ? '' : ` (${fmt(p[1])} g)`}</option>`).join('')}</select></label>
       <label class="f" for="qn">How many</label>
       <div class="qty"><button class="btn" data-q="-1" aria-label="Less">−</button><input id="qn" inputmode="decimal" value="${r1(it.q)}"><button class="btn" data-q="1" aria-label="More">+</button></div>
-      <div id="tot"></div>
+      <div id="tot"></div>${/^(Starbucks|Dunkin)/.test(f.n) && !f.id ? `<p class="mute" style="margin-top:8px">Standard recipe${f.n[0] === 'S' ? ', usually 2% milk' : ''}. A different milk or extra syrup changes it.</p>` : ''}
       <button class="btn main wide" id="go">${edit ? 'Save changes' : ctx.meal ? 'Add to meal' : 'Add to ' + (cur === today() ? 'today' : dayName(cur))}</button>
       ${edit ? `<button class="btn wide" id="rm">Remove</button>` : ''}
       ${!ctx.meal && !edit ? `<button class="btn wide" id="sv">Add to a saved meal</button>` : ''}
@@ -476,7 +486,7 @@ function pageMeals() {
   ${S.meals.length ? `<ul class="list">${S.meals.map(m => `<li><button class="item" data-a="editmeal" data-v="${m.id}">${plateOf(m.items, 'tiny')}<span>${esc(m.name)}<small>${esc(m.items.map(i => i.f.n.split(',')[0]).join(', '))}</small></span><b>${fmt(sum(m.items)[0])} cal</b></button><button class="btn main" style="margin-left:12px;padding:0 14px" data-a="eatmeal" data-v="${m.id}" aria-label="Add ${esc(m.name)} to ${dayName(cur)}">Add</button></li>`).join('')}</ul><p class="mute" style="margin-top:8px">Add puts the whole meal on ${cur === today() ? 'today' : dayName(cur)}.</p>` : '<p class="empty">Save the breakfast or snack you have all the time, then add it with one tap. You can also save one from anything you’ve logged on Today.</p>'}</section>
   <section class="card"><div class="row"><h2 class="grow">My foods</h2><button class="btn" data-a="newfood">New food</button></div>
   ${S.lib.length ? `<ul class="list">${S.lib.map(f => `<li><button class="item" data-a="editfood" data-v="${f.id}">${art(artOf(f.n))}<span>${esc(f.n)}<small>${esc(f.p[0][0])}</small></span><b>${kcalOf({ f, pi: 0, q: 1 })} cal</b></button></li>`).join('')}</ul>` : '<p class="empty">Foods you create from a label show up here and come first in search.</p>'}</section>
-  <p class="mute" style="margin-top:14px">${DB.length ? fmt(DB.length) + ' foods in the library, from USDA FoodData Central.' : ''}</p>`;
+  <p class="mute" style="margin-top:14px">${DB.length ? fmt(DB.length) + ' foods in the library, from USDA FoodData Central, Starbucks and Dunkin’.' : ''}</p>`;
 }
 let span = 14, wspan = 90;
 const seg = (act, opts, v) => `<div class="seg" style="margin-top:10px">${opts.map(([x, l]) => `<button data-a="${act}" data-v="${x}" aria-pressed="${x === v}">${l}</button>`).join('')}</div>`;
@@ -531,7 +541,7 @@ function pageGoals() {
   <div><section class="card"><h2>Settings</h2><label class="f">Your name<input id="pname" maxlength="30" value="${esc(S.profile.name)}"></label><label class="f">Weight unit<select id="punit"><option value="lb">Pounds</option><option value="kg" ${S.profile.unit === 'kg' ? 'selected' : ''}>Kilograms</option></select></label>
     <label class="row" style="margin-top:18px"><input type="checkbox" id="exb" ${S.exBack ? 'checked' : ''}><span>Add calories burned to the day’s goal</span></label></section>
   <section class="card"><h2>Backup</h2><p class="mute" style="margin-top:6px">Your log lives only in this browser on this device. Save a copy now and then, or to move to a new phone.</p><div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn" data-a="export">Save a copy</button><label class="btn" style="cursor:pointer">Restore a copy<input type="file" id="imp" accept=".json,application/json" hidden></label></div></section></div></div>
-  <footer><p class="mute">Food data: USDA FoodData Central. Estimates, not medical advice.</p><p style="margin-top:8px"><a href="https://stilotto.github.io/">More games from Stilotto</a></p></footer>`;
+  <footer><p class="mute">Food data: USDA FoodData Central, starbucks.com (December 2026) and Dunkin’s nutrition guide (March 2026). Not affiliated with either shop. Estimates, not medical advice.</p><p style="margin-top:8px"><a href="https://stilotto.github.io/">More games from Stilotto</a></p></footer>`;
 }
 /* Mifflin-St Jeor resting burn x activity, less the chosen pace */
 function calcView(done) {
